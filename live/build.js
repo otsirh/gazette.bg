@@ -78,7 +78,7 @@ function when(ms, now) {
 }
 
 const timeEl = (ms, now, rel = false) =>
-    `<time datetime="${new Date(ms).toISOString()}" data-ts="${ms}"${rel ? ' data-rel' : ''}>${esc(rel ? relTime(ms, now) : when(ms, now))}</time>`;
+    `<time datetime="${new Date(ms).toISOString()}" data-ts="${ms}"${rel ? ' data-rel' : ' data-when'}>${esc(rel ? relTime(ms, now) : when(ms, now))}</time>`;
 
 // The outlet's name; its YouTube channel is the same outlet, shown with ▶
 // where it matters rather than "(видео)" after every name.
@@ -449,7 +449,7 @@ function skyBlock(state, main, now, clock) {
     const json = JSON.stringify(data).replace(/</g, '\\u003c');
     return `<section class="sky" data-sky aria-labelledby="sky-title">
     <div class="sky-head">
-        <p class="sky-kicker"><span class="live-dot" aria-hidden="true"></span><span data-sky-clock>Сега</span><span class="sky-date">${esc(capFirst(fmtToday.format(now)))}</span></p>
+        <p class="sky-kicker"><span class="live-dot" aria-hidden="true"></span><span data-sky-clock>Сега</span><span class="sky-date" data-today>${esc(capFirst(fmtToday.format(now)))}</span></p>
         <h1 id="sky-title" class="sky-h1">За какво говори България</h1>
         <p class="sky-sub">${sentence}</p>
         <p class="ai-note sky-ai">Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
@@ -883,7 +883,7 @@ function timelineBlock(r, now, clock = WALL_CLOCK) {
         return list
             .map((e) => {
                 const k = dayKey.format(e.at);
-                const sep = k !== day ? `<li class="tl-day">${esc(dayLabel(e.at, now))}</li>` : '';
+                const sep = k !== day ? `<li class="tl-day" data-day="${e.at}">${esc(dayLabel(e.at, now))}</li>` : '';
                 day = k;
                 return `${sep}<li class="tl-step${e.cls ? ` ${e.cls}` : ''}"><time datetime="${new Date(e.at).toISOString()}">${esc(fmtClock.format(e.at))}</time><div class="tl-body">${e.html}</div></li>`;
             })

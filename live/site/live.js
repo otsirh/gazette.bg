@@ -21,9 +21,50 @@ function relTime(ms) {
     return d === 1 ? 'вчера' : `преди ${d} дни`;
 }
 
+// The page is built every 10 to 30 minutes, so past midnight it still says
+// yesterday's date and calls yesterday's items today's. The browser's clock
+// puts the day right, in Sofia's time, as build.js would.
+const TZ = 'Europe/Sofia';
+const sofia = (opts) => new Intl.DateTimeFormat('bg-BG', { timeZone: TZ, ...opts });
+const fmtClock = sofia({ hour: '2-digit', minute: '2-digit' });
+const fmtDay = sofia({ day: 'numeric', month: 'short' });
+const fmtLongDay = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
+const dayKey = sofia({ year: 'numeric', month: '2-digit', day: '2-digit' });
+const capFirst = (t) => String(t).replace(/^(\p{Ll})/u, (c) => c.toUpperCase());
+const DAY = 24 * 60 * MINUTE;
+
+function when(ms, now) {
+    const k = dayKey.format(ms);
+    const clock = fmtClock.format(ms);
+    if (k === dayKey.format(now)) return clock;
+    if (k === dayKey.format(now - DAY)) return `вчера ${clock}`;
+    return `${fmtDay.format(ms)} ${clock}`;
+}
+
+function dayLabel(ms, now) {
+    const k = dayKey.format(ms);
+    if (k === dayKey.format(now)) return 'Днес';
+    if (k === dayKey.format(now - DAY)) return 'Вчера';
+    return capFirst(fmtLongDay.format(ms));
+}
+
+function setText(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+}
+
 function tick() {
+    const now = Date.now();
     for (const el of document.querySelectorAll('time[data-rel][data-ts]')) {
-        el.textContent = relTime(Number(el.dataset.ts));
+        setText(el, relTime(Number(el.dataset.ts)));
+    }
+    for (const el of document.querySelectorAll('time[data-when][data-ts]')) {
+        setText(el, when(Number(el.dataset.ts), now));
+    }
+    for (const el of document.querySelectorAll('[data-day]')) {
+        setText(el, dayLabel(Number(el.dataset.day), now));
+    }
+    for (const el of document.querySelectorAll('[data-today]')) {
+        setText(el, capFirst(fmtLongDay.format(now)));
     }
 }
 
