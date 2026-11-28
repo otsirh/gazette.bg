@@ -16,7 +16,6 @@ import { isWebUrl } from './lib/feeds.js';
 import { homeImage, iconPng, storyImage } from './lib/og.js';
 import { placeOf } from './lib/places.js';
 import { inElectionSilence, isPollStory, loadPolicy, POLL, silenceFilter } from './lib/policy.js';
-import { outletCounts } from './lib/pulse.js';
 import { publicState } from './lib/seal.js';
 import { heatAt, lastAt, newsClock, rankStories, scoreStories } from './lib/stories.js';
 import { outletOf, SOURCE_BY_ID, SOURCES, tierOf } from './sources.js';
@@ -278,6 +277,7 @@ function topbar(state, now, { status = true } = {}) {
     <div class="wrap topbar-inner">
         <a class="skip" href="#main">Към съдържанието</a>
         <a class="brand" href="/"><span class="live-dot" aria-hidden="true"></span><span class="brand-live">НА ЖИВО</span><span class="brand-name">live.gazette.bg</span></a>
+        <nav class="toplinks" aria-label="Страници"><a href="/sources/">Източници</a><a href="/about/">За сайта</a><a href="/corrections/">Поправки</a></nav>
         ${status ? `<span class="status" data-status>проверено ${timeEl(state.updatedAt || now, now, true)}</span>` : '<span class="status"></span>'}
     </div>
 </header>`;
@@ -296,13 +296,14 @@ function footer() {
 
 // ─── Front page ─────────────────────────────────────────────────────────
 //
-// The mosaic: the screen is shared between the topics by how much Bulgaria
-// talks about each right now, so the biggest tile is the biggest story; a
-// tile shows only its title. On the page the last hour plays again: each new
-// item makes its tile grow and push the others, and a pill says which outlet
-// wrote about it, and when (live.js lays the tiles out); after that, what
-// comes in arrives on its own. Without JavaScript the tiles are a plain list
-// in the same order.
+// Bubbles, and nothing else: a bubble of glass per topic, as big as Bulgaria
+// talks about it right now, the most talked about in the middle, each
+// showing only its title, as big as fits. On the
+// page the last hour plays again: each new item makes its bubble grow, and a
+// pill says which outlet wrote about it, and when (live.js packs the
+// bubbles); after that, what comes in arrives on its own. The bubbles float
+// in a frame with a sky behind them, under the site's header. Without
+// JavaScript the bubbles are a plain list in the same order.
 
 // data-step: when the story last gained a step in its timeline, a real new
 // development; a new article retelling what is known does not count.
@@ -329,53 +330,20 @@ function newestOutlets(story, now, max) {
     return out;
 }
 
-// Each topic has its own colour, the same on its tile and on its page. It
-// comes from the story's id, so it stays the same from one update to the
-// next; a colour a bigger topic already has goes to the next free one, so
-// no two of the first dozen look alike. [background, text]
-export const TILE_COLOURS = [
-    ['#f0532f', '#ffffff'],
-    ['#2f6bff', '#ffffff'],
-    ['#ffb547', '#1d1300'],
-    ['#0e8f6a', '#ffffff'],
-    ['#6d4aff', '#ffffff'],
-    ['#ff8fc0', '#2a0016'],
-    ['#1f1f22', '#ffffff'],
-    ['#ffd84d', '#1d1700'],
-    ['#38c2ff', '#00202e'],
-    ['#ff8a4c', '#1f0a00'],
-    ['#9be15d', '#112100'],
-    ['#c9c3ff', '#160d3f'],
-];
-const idHash = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-
-export function colourMap(ranked) {
-    const used = new Set();
-    const out = new Map();
-    for (const r of ranked) {
-        let k = idHash(r.story.id) % TILE_COLOURS.length;
-        for (let n = 0; n < TILE_COLOURS.length && used.has(k); n++) k = (k + 1) % TILE_COLOURS.length;
-        if (used.size < TILE_COLOURS.length) used.add(k);
-        out.set(r.story.id, TILE_COLOURS[k]);
-    }
-    return out;
-}
-let COLOURS = new Map();
-const colourOf = (id) => COLOURS.get(id) ?? TILE_COLOURS[idHash(id) % TILE_COLOURS.length];
-const colourVars = (id) => `--c:${colourOf(id)[0]};--fg:${colourOf(id)[1]}`;
-
 // A tile says only what the topic is: its title, as big as the tile allows
 // (live.js fits it). How many outlets and which ones are on its page.
 function tile(r, { h = 'h2' } = {}) {
     const s = r.story;
-    return `<li class="tile" style="${colourVars(s.id)}" data-id="${esc(s.id)}" ${cardData(r)}>
+    return `<li class="tile" data-id="${esc(s.id)}" ${cardData(r)}>
     <a href="/s/${esc(s.id)}/"><span class="ago" hidden></span><${h} class="tile-title">${esc(s.title)}</${h}></a>
 </li>`;
 }
 
 // What the page needs to play the last hour: each topic's heat an hour ago
-// and now, and every item since, as [seconds after the start, topic, outlet].
-function mosaicData(shown, now, clock) {
+// and now, and every item since, as [seconds after the start, topic, outlet];
+// an item of a topic with no bubble has topic -1 and, last, the index of its
+// topic's title in `others`.
+function mosaicData(shown, now, clock, rest = []) {
     const start = now - HOUR;
     const outlets = [];
     const index = new Map();
@@ -393,10 +361,19 @@ function mosaicData(shown, now, clock) {
             if (i.at > start && i.at <= now) items.push([Math.round((i.at - start) / 1000), t, outletIndex(i.source)]);
         }
     });
+    const others = [];
+    for (const r of rest) {
+        const mine = r.story.items.filter((i) => i.at > start && i.at <= now);
+        if (!mine.length) continue;
+        others.push(r.story.title);
+        for (const i of mine)
+            items.push([Math.round((i.at - start) / 1000), -1, outletIndex(i.source), others.length - 1]);
+    }
     items.sort((a, b) => a[0] - b[0]);
     return {
         now,
         start,
+        others,
         topics: shown.map((r) => ({
             id: r.story.id,
             h0: Number(heatAt(r.story, start, clock).toFixed(3)),
@@ -407,32 +384,22 @@ function mosaicData(shown, now, clock) {
     };
 }
 
-const fmtToday = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
 const capFirst = (t) => String(t).replace(/^(\p{Ll})/u, (c) => c.toUpperCase());
 
-// Every outlet that published in the last day, the most active first.
-function originsBlock(stories, now) {
-    const outlets = outletCounts(stories, now);
-    if (!outlets.length) return '';
-    return `<section class="from" aria-labelledby="from">
-    <h2 id="from" class="from-title">Откъде идва всичко това</h2>
-    <p class="from-sub">За последните 24 часа ${plural(outlets.length, 'източник', 'източника')} ${outlets.length === 1 ? 'публикува' : 'публикуваха'} ${plural(
-        outlets.reduce((a, o) => a + o.count, 0),
-        'материал',
-        'материала',
-    )}. Числото е колко материала е дал всеки. <a href="/sources/">Всички ${SOURCES.length} източника →</a></p>
-    <ul class="from-list">${outlets
-        .map((o) => `<li>${srcMark(o.source)}<span>${sourceLabel(o.source)}</span><b>${o.count}</b></li>`)
-        .join('')}</ul>
-</section>`;
-}
+const HOME_MAX = 16;
 
-const HOME_MAX = 14;
+function bubble(r) {
+    const s = r.story;
+    return `<li class="bubble" data-id="${esc(s.id)}" ${cardData(r)}>
+    <a href="/s/${esc(s.id)}/"><span class="ago" hidden></span><h2 class="b-title">${esc(s.title)}</h2></a>
+</li>`;
+}
 
 function frontPage(state, ranked, now, clock) {
     const main = ranked.filter(isMain);
     const shown = main.filter((r) => r.level.id !== 'cool').slice(0, HOME_MAX);
-    const json = JSON.stringify(mosaicData(shown, now, clock)).replace(/</g, '\\u003c');
+    const rest = main.filter((r) => !shown.includes(r));
+    const json = JSON.stringify(mosaicData(shown, now, clock, rest)).replace(/</g, '\\u003c');
     return `${head({
         title: 'За какво говори България сега — live.gazette.bg',
         description: shown[0]
@@ -461,21 +428,16 @@ function frontPage(state, ranked, now, clock) {
 <body class="home" data-version="${state.updatedAt}">
 ${topbar(state, now)}
 <main id="main">
+<h1 class="sr-only">За какво говори България сега</h1>
+<p class="home-ai wrap">${AI_TAG}Темите и заглавията са написани автоматично от изкуствен интелект, без човешка редакция; може да има грешки. Колкото по-голям е балонът, толкова повече се говори. <a href="/about/">Как работи</a></p>
 ${state.silence ? '<p class="silence wrap">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
-<header class="mast wrap">
-    <h1 class="mast-title">За какво говори България</h1>
-    <p class="mast-sub">Колкото по-голямо е квадратчето, толкова повече се говори. ${esc(capFirst(fmtToday.format(now)))}.</p>
-    <p class="ai-note">${AI_TAG}Темите и заглавията им са написани автоматично от изкуствен интелект, без човешка редакция; може да има грешки. <a href="/about/">Как работи</a></p>
-</header>
 <div class="since wrap" data-since hidden></div>
 ${
     shown.length
-        ? `<ol class="mosaic feed" id="topics" data-mosaic aria-label="Темите, най-обсъжданата първа">${shown.map((r) => tile(r)).join('')}</ol>
-<script type="application/json" data-mosaic-data>${json}</script>
-<p class="whisper" data-whisper aria-hidden="true" hidden></p>`
+        ? `<section class="frame" aria-label="Темите"><ol class="bubbles feed" id="topics" data-bubbles aria-label="Темите, най-обсъжданата първа">${shown.map(bubble).join('')}</ol><p class="whisper" data-whisper aria-hidden="true" hidden></p></section>
+<script type="application/json" data-mosaic-data>${json}</script>`
         : '<p class="empty wrap">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>'
 }
-<div class="wrap">${originsBlock(state.stories, now)}</div>
 </main>
 ${footer()}
 </body>
@@ -661,7 +623,7 @@ function storyPage(state, r, ranked, now, { cold = false } = {}) {
         // A new headline is a new picture for the networks that cache them.
         image: cold ? image : `${image}?v=${shortHash(s.title)}`,
     })}
-<body class="story" style="${colourVars(s.id)}" data-version="${state.updatedAt}" ${cardData(r)}>
+<body class="story" data-version="${state.updatedAt}" ${cardData(r)}>
 ${topbar(state, now)}
 <main id="main">
 <header class="s-hero">
@@ -958,11 +920,10 @@ async function writeImages(ranked, outDir) {
         const top = main.slice(0, 5).map((r) => ({
             title: r.story.title,
             heat: r.heat,
-            colour: colourOf(r.story.id),
         }));
         write(path.join(outDir, 'og', 'home.png'), await homeImage(top));
         for (const r of ranked) {
-            const png = await storyImage({ title: r.story.title, colour: colourOf(r.story.id) });
+            const png = await storyImage({ title: r.story.title });
             write(path.join(outDir, 'og', `${r.story.id}.png`), png);
         }
         write(path.join(outDir, 'icon-192.png'), await iconPng(192));
@@ -995,7 +956,6 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
     }
     const ranked = rankStories(state.stories, now);
     const clock = newsClock(state.stories, now);
-    COLOURS = colourMap(ranked.filter(isMain));
     write(path.join(outDir, 'index.html'), frontPage(state, ranked, now, clock));
     // Every story in the state has a page, the cold ones too; then every
     // remembered one. An address, once shared, keeps working.

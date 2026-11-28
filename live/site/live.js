@@ -4,8 +4,8 @@
 // - Times tick ("преди 3 мин").
 // - New updates slide in: a bar offers them, a tap swaps the page in place,
 //   so the reader keeps their scroll and never sees a reload. Items that
-//   the mosaic plays what came in since.
-// - The front page's mosaic plays the last hour, then stays live.
+//   the bubbles play what came in since.
+// - The front page's bubbles play the last hour, then stay live.
 // - A returning reader who asks for it sees what changed since their last
 //   visit, marked on the cards. Nothing is kept on the device until they
 //   switch it on (ЗЕТ чл. 4а: storage only for a service explicitly asked
@@ -147,96 +147,73 @@ function sinceBar({ fresh, updated }) {
 
 const version = () => document.body.dataset.version;
 
-// ─── The mosaic ─────────────────────────────────────────────────────────
+// ─── The bubbles ────────────────────────────────────────────────────────
 //
-// The tiles share the screen by heat, in rows read like text, each showing
-// only its title, as big as fits. The last hour plays again: each item makes
-// its tile grow and push the others; a pill says which outlet wrote about
-// what, and when. After an update, only what is new plays.
+// A bubble per topic, its area its heat, moving like real balloons: they
+// drift, bump into each other and bounce, and the middle pulls the big ones
+// hardest, so a topic that grows pushes the others aside on its way to the
+// centre. Each shows only its title, as big as fits. The last hour plays
+// again: each item rises from the bottom as its outlet's icon and flies into
+// its bubble, which grows (the pack follows), or, if its topic has no
+// bubble, rises through the sky; a pill says which outlet wrote about what,
+// and when. After an update, only what is new plays.
 
 const PLAY_MS = 750;
 const fmtHM = new Intl.DateTimeFormat('bg-BG', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
 
-// Rows with a fixed rhythm, read like text: the most talked about top left,
-// the least bottom right. Each row holds one more tile than the one above
-// (2, 3, 4, 5 on a wide screen; on a phone 1, then 2 a row, since long
-// Bulgarian words need the width), so the shape
-// is the same every time and the eye learns where to look. A row is as tall
-// as its share of the talk, and in a row each tile is as wide as its share,
-// so the area still says how much a topic is talked about; a floor keeps
-// the smallest readable.
-const ROWS_WIDE = [2, 3, 4, 5, 6];
-const ROWS_NARROW = [1, 2];
-
-// Shares to sizes with a floor: a part below `min` gets `min`, and the
-// others share what is left, in proportion.
-function withFloor(values, total, min) {
-    const out = values.map(() => 0);
-    let fixed = new Set();
-    for (let pass = 0; pass < values.length; pass++) {
-        const free = values.reduce((a, v, i) => (fixed.has(i) ? a : a + v), 0) || 1;
-        const room = total - fixed.size * min;
-        let changed = false;
-        values.forEach((v, i) => {
-            if (fixed.has(i)) return;
-            out[i] = (v / free) * room;
-            if (out[i] < min) {
-                fixed = new Set([...fixed, i]);
-                changed = true;
+// Front-chain-free greedy packing: the biggest at the centre, every next one
+// at the spot touching two placed ones that is nearest the centre, where the
+// distance is measured on an ellipse of the frame's shape (ax by ay).
+function pack(radii, ax, ay, gap) {
+    const P = [];
+    const near = (x, y) => (x / ax) ** 2 + (y / ay) ** 2;
+    const free = (x, y, r) => P.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + gap - 1e-6);
+    for (const r of radii) {
+        if (!P.length) {
+            P.push({ x: 0, y: 0, r });
+            continue;
+        }
+        let best = null;
+        const consider = (x, y) => {
+            if (!free(x, y, r)) return;
+            const d = near(x, y);
+            if (!best || d < best.d) best = { x, y, d };
+        };
+        // Around each placed bubble, on its own: a few directions.
+        for (const p of P) {
+            for (let k = 0; k < 12; k++) {
+                const a = (k / 12) * Math.PI * 2;
+                consider(p.x + Math.cos(a) * (p.r + r + gap), p.y + Math.sin(a) * (p.r + r + gap));
             }
-        });
-        if (!changed) break;
+        }
+        // Touching two placed bubbles at once: the tight spots.
+        for (let i = 0; i < P.length; i++) {
+            for (let j = i + 1; j < P.length; j++) {
+                const A = P[i];
+                const B = P[j];
+                const da = A.r + r + gap;
+                const db = B.r + r + gap;
+                const dx = B.x - A.x;
+                const dy = B.y - A.y;
+                const d = Math.hypot(dx, dy);
+                if (d > da + db || d < Math.abs(da - db) || d === 0) continue;
+                const a = (da * da - db * db + d * d) / (2 * d);
+                const h = Math.sqrt(Math.max(0, da * da - a * a));
+                const mx = A.x + (a * dx) / d;
+                const my = A.y + (a * dy) / d;
+                consider(mx + (h * dy) / d, my - (h * dx) / d);
+                consider(mx - (h * dy) / d, my + (h * dx) / d);
+            }
+        }
+        P.push({ x: best.x, y: best.y, r });
     }
-    for (const i of fixed) out[i] = min;
-    return out;
-}
-
-// The rows, and how tall the whole needs to be for every row to be readable.
-function rowsOf(items, W) {
-    const pattern = W < 700 ? ROWS_NARROW : ROWS_WIDE;
-    const rows = [];
-    let k = 0;
-    for (let r = 0; k < items.length; r++) {
-        const n = pattern[Math.min(r, pattern.length - 1)];
-        rows.push(items.slice(k, k + n));
-        k += n;
-    }
-    return { rows, pattern };
-}
-const ROW_MIN = (W) => (W < 700 ? 140 : 160);
-const FIRST_MIN = (W) => (W < 700 ? 300 : 320);
-const neededHeight = (n, W) => FIRST_MIN(W) + Math.max(0, n - 1) * ROW_MIN(W);
-
-function rowsLayout(items, W, H) {
-    const { rows, pattern } = rowsOf(items, W);
-    const sums = rows.map((row) => row.reduce((a, b) => a + b.v, 0));
-    const heights = withFloor(sums, H, ROW_MIN(W));
-    const out = [];
-    let y = 0;
-    rows.forEach((row, r) => {
-        // A short last row keeps the width of a full one, so it never
-        // stretches a small topic across the screen.
-        const n = pattern[Math.min(r, pattern.length - 1)];
-        const width = row.length < n && r > 0 ? (W * row.length) / n : W;
-        const widths = withFloor(
-            row.map((it) => it.v),
-            width,
-            Math.min(width / row.length, W < 700 ? 110 : 150) * 0.6,
-        );
-        let x = 0;
-        row.forEach((it, i) => {
-            out.push({ ...it, x, y, w: widths[i], h: heights[r] });
-            x += widths[i];
-        });
-        y += heights[r];
-    });
-    return out;
+    return P;
 }
 
 let mosaic = null;
 
 function startMosaic({ since = 0 } = {}) {
-    const box = document.querySelector('[data-mosaic]');
+    const box = document.querySelector('[data-bubbles]');
     const raw = document.querySelector('[data-mosaic-data]');
     if (!box || !raw) return;
     const data = JSON.parse(raw.textContent);
@@ -245,32 +222,30 @@ function startMosaic({ since = 0 } = {}) {
     const from = since || data.start;
     const queue = data.items.filter((it) => data.start + it[0] * 1000 > from);
     const per = data.topics.map(() => 0);
-    for (const it of queue) per[it[1]]++;
+    for (const it of queue) if (it[1] >= 0) per[it[1]]++;
     const T = data.topics.map((t, i) => {
         const el = box.querySelector(`[data-id="${CSS.escape(t.id)}"]`);
-        // Before the replay a tile has the size it had then; it grows with
+        // Before the replay a bubble has the size it had then; it grows with
         // every item to the size it has now.
         const h0 = since ? t.h1 : t.h0;
         return { ...t, el, h0, got: 0, w: calm || !per[i] ? t.h1 : h0 };
     });
 
-    // The title always fits its tile whole: the biggest size at which it
-    // fits, found on a hidden copy at the tile's final size (the tile itself
-    // may still be moving there).
+    // The title always fits its bubble whole: the biggest size at which it
+    // fits in the square inside the circle, found on a hidden copy.
     const probe = document.createElement('div');
-    probe.className = 'tile-probe';
+    probe.className = 'b-probe';
     probe.setAttribute('aria-hidden', 'true');
     box.append(probe);
-    function fit(t, w, h) {
-        const title = t.el.querySelector('.tile-title');
+    function fit(t, r) {
+        const title = t.el.querySelector('.b-title');
         if (!title) return;
-        const pad = 2 * (14 + Math.min(1, Math.sqrt(w * h) / 900) * 18);
-        const width = w - 6 - pad;
-        const height = h - 6 - pad;
-        probe.style.width = `${Math.max(20, width)}px`;
+        const width = r * 1.5;
+        const height = r * 1.32;
+        probe.style.width = `${width}px`;
         probe.textContent = title.textContent;
-        let lo = 10;
-        let hi = Math.min(96, height);
+        let lo = 8;
+        let hi = Math.min(64, r * 0.5);
         for (let k = 0; k < 9; k++) {
             const mid = (lo + hi) / 2;
             probe.style.fontSize = `${mid}px`;
@@ -278,39 +253,183 @@ function startMosaic({ since = 0 } = {}) {
             else hi = mid;
         }
         t.el.style.setProperty('--fs', `${lo.toFixed(1)}px`);
-        t.el.style.setProperty('--pad', `${(pad / 2).toFixed(1)}px`);
+        t.el.style.setProperty('--tw', `${width.toFixed(0)}px`);
     }
 
-    function layout() {
-        const W = box.clientWidth;
-        if (!W) return;
-        // Tall enough for every row to be readable: below the first screen
-        // if it must be, never squeezed.
-        const n = rowsOf(T, W).rows.length;
-        box.style.minHeight = `${neededHeight(n, W)}px`;
-        const H = box.clientHeight;
-        if (!H) return;
-        const tiles = rowsLayout(
-            T.filter((t) => t.el)
-                .map((t) => ({ t, v: Math.max(t.w, 0.2) }))
-                .sort((a, b) => b.v - a.v),
+    // ─── Physics ──────────────────────────────────────────────────────
+    // Each bubble has a place, a speed and a size it grows toward. The
+    // middle pulls every bubble, the big ones harder, so a topic that grows
+    // works its way to the centre; bubbles that touch push each other apart
+    // (the heavier moves less) and bounce a little; the frame's edges hold
+    // them in; a slow drift keeps them alive.
+    let W = 0;
+    let H = 0;
+    let scale = 1;
+    // On a phone, the ten most talked about: more would leave the small ones
+    // too small to read. The rest stay in the list for those who scroll.
+    const narrow = box.clientWidth < 700;
+    const live = T.filter((t) => t.el).slice(0, narrow ? 10 : T.length);
+    for (const t of T) if (t.el && !live.includes(t)) t.el.classList.add('spare');
+
+    // The size every bubble should have: areas as heat, filling about half
+    // the frame, so there is room to move.
+    function targets() {
+        W = box.clientWidth;
+        H = box.clientHeight;
+        if (!W || !H) return;
+        const sum = live.reduce((a, t) => a + Math.max(t.w, 0.15), 0) || 1;
+        scale = Math.sqrt(((W < 700 ? 0.56 : 0.5) * W * H) / (Math.PI * sum));
+        for (const t of live) {
+            const rT = Math.sqrt(Math.max(t.w, 0.15)) * scale;
+            // A new size on the element (and a new fit of the title) only
+            // when it changed by more than a little; the drawing scales.
+            if (!t.rT || Math.abs(rT - t.rT) / t.rT > 0.03) {
+                t.rT = rT;
+                t.el.style.width = t.el.style.height = `${(2 * rT).toFixed(1)}px`;
+                fit(t, rT);
+            }
+            t.goal = rT;
+        }
+    }
+
+    // Where they start: packed, the biggest in the middle.
+    function place() {
+        targets();
+        if (!W || !H) return;
+        const list = [...live].sort((a, b) => b.w - a.w || a.id.localeCompare(b.id));
+        const P = pack(
+            list.map((t) => t.goal),
             W,
             H,
+            4,
         );
-        for (const { t, x, y, w, h } of tiles) {
-            const st = t.el.style;
-            st.left = `${x}px`;
-            st.top = `${y}px`;
-            st.width = `${w}px`;
-            st.height = `${h}px`;
-            fit(t, w, h);
+        const minX = Math.min(...P.map((p) => p.x - p.r));
+        const maxX = Math.max(...P.map((p) => p.x + p.r));
+        const minY = Math.min(...P.map((p) => p.y - p.r));
+        const maxY = Math.max(...P.map((p) => p.y + p.r));
+        const k = Math.min(1, (W - 20) / (maxX - minX), (H - 20) / (maxY - minY));
+        list.forEach((t, i) => {
+            t.x = W / 2 + (P[i].x - (minX + maxX) / 2) * k;
+            t.y = H / 2 + (P[i].y - (minY + maxY) / 2) * k;
+            t.vx = 0;
+            t.vy = 0;
+            t.r = t.goal * k;
+            t.phase = i * 1.37;
+        });
+    }
+
+    function stepPhysics(dt, time) {
+        const f = Math.min(2.5, dt / 16.7);
+        const cx = W / 2;
+        const cy = H / 2;
+        const rMax = Math.max(...live.map((t) => t.goal));
+        for (const t of live) {
+            // Grow (or shrink) toward the size it should have, softly.
+            t.r += (t.goal - t.r) * Math.min(1, 0.06 * f);
+            // The pull of the middle: stronger for the bigger.
+            const pull = 0.0011 * (0.25 + (t.goal / rMax) ** 2);
+            t.vx += (cx - t.x) * pull * f;
+            t.vy += (cy - t.y) * pull * f * (W / H);
+            // A slow drift, so nothing ever stands still.
+            t.vx += Math.sin(time / 2300 + t.phase) * 0.012 * f;
+            t.vy += Math.cos(time / 2900 + t.phase * 1.3) * 0.012 * f;
         }
+        // Touching bubbles push apart and bounce.
+        for (let pass = 0; pass < 3; pass++) {
+            for (let i = 0; i < live.length; i++) {
+                const a = live[i];
+                for (let j = i + 1; j < live.length; j++) {
+                    const b = live[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const d = Math.hypot(dx, dy) || 0.01;
+                    const min = a.r + b.r + 5;
+                    if (d >= min) continue;
+                    const nx = dx / d;
+                    const ny = dy / d;
+                    const ma = a.r * a.r;
+                    const mb = b.r * b.r;
+                    const over = min - d;
+                    a.x -= nx * over * (mb / (ma + mb));
+                    a.y -= ny * over * (mb / (ma + mb));
+                    b.x += nx * over * (ma / (ma + mb));
+                    b.y += ny * over * (ma / (ma + mb));
+                    // The bump: they trade some speed along the line between them.
+                    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                    if (rel < 0) {
+                        const imp = (-(1 + 0.35) * rel) / (1 / ma + 1 / mb);
+                        a.vx -= (imp / ma) * nx;
+                        a.vy -= (imp / ma) * ny;
+                        b.vx += (imp / mb) * nx;
+                        b.vy += (imp / mb) * ny;
+                    }
+                }
+            }
+        }
+        for (const t of live) {
+            t.vx *= 0.92 ** f;
+            t.vy *= 0.92 ** f;
+            t.x += t.vx * f;
+            t.y += t.vy * f;
+            // The frame holds them: a soft bounce off its edges.
+            const m = 6;
+            if (t.x - t.r < m) {
+                t.x = m + t.r;
+                t.vx = Math.abs(t.vx) * 0.4;
+            }
+            if (t.x + t.r > W - m) {
+                t.x = W - m - t.r;
+                t.vx = -Math.abs(t.vx) * 0.4;
+            }
+            if (t.y - t.r < m) {
+                t.y = m + t.r;
+                t.vy = Math.abs(t.vy) * 0.4;
+            }
+            if (t.y + t.r > H - m) {
+                t.y = H - m - t.r;
+                t.vy = -Math.abs(t.vy) * 0.4;
+            }
+        }
+    }
+
+    function draw() {
+        for (const t of live) {
+            const k = t.r / t.rT;
+            t.el.style.transform = `translate(${(t.x - t.rT).toFixed(1)}px, ${(t.y - t.rT).toFixed(1)}px) scale(${k.toFixed(4)})`;
+        }
+    }
+
+    let raf = 0;
+    let last = 0;
+    let visible = true;
+    function frame(time) {
+        raf = 0;
+        const dt = last ? Math.min(64, time - last) : 16.7;
+        last = time;
+        stepPhysics(dt, time);
+        draw();
+        if (visible && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+    const run = () => {
+        if (!raf && visible && !document.hidden && !calm) {
+            last = 0;
+            raf = requestAnimationFrame(frame);
+        }
+    };
+    function layout() {
+        targets();
+        if (calm) {
+            // Without motion: settle at once, then stand still.
+            for (let n = 0; n < 240; n++) stepPhysics(16.7, n * 16.7);
+            draw();
+        } else run();
     }
 
     function say(it) {
         if (!pill) return;
         const [icon, name] = data.outlets[it[2]];
         const t = T[it[1]];
+        const about = it[1] >= 0 ? (t?.el?.querySelector('.b-title')?.textContent ?? '') : (data.others?.[it[3]] ?? '');
         pill.textContent = '';
         if (icon) {
             const img = document.createElement('img');
@@ -321,7 +440,7 @@ function startMosaic({ since = 0 } = {}) {
         const b = document.createElement('b');
         b.textContent = name;
         const span = document.createElement('span');
-        span.textContent = ` → ${t.el?.querySelector('.tile-title')?.textContent ?? ''}`;
+        span.textContent = ` → ${about}`;
         const time = document.createElement('time');
         time.textContent = fmtHM.format(data.start + it[0] * 1000);
         pill.append(b, span, time);
@@ -329,22 +448,102 @@ function startMosaic({ since = 0 } = {}) {
         pill.classList.remove('off');
     }
 
+    // A new item rises from the bottom of the frame as its outlet's icon and
+    // flies into its topic's bubble, which then grows; an item of a topic
+    // with no bubble rises through the sky and is gone.
+    function fly(it, done) {
+        const [icon] = data.outlets[it[2]];
+        const dot = document.createElement('span');
+        dot.className = 'flyer';
+        dot.setAttribute('aria-hidden', 'true');
+        if (icon) dot.style.backgroundImage = `url(/icons/${icon}.png)`;
+        const x0 = W * (0.15 + Math.random() * 0.7);
+        dot.style.left = `${x0}px`;
+        dot.style.top = `${H}px`;
+        box.append(dot);
+        const t = it[1] >= 0 ? T[it[1]] : null;
+        let frames;
+        let duration;
+        if (t?.el && t.x !== undefined) {
+            // Toward where its bubble is now (it keeps drifting a little).
+            const tx = t.x - x0;
+            const ty = t.y - H;
+            frames = [
+                { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+                { transform: 'translate(-50%, -30px) scale(1)', opacity: 1, offset: 0.15 },
+                {
+                    transform: `translate(calc(-50% + ${tx * 0.35}px), ${ty * 0.55}px) scale(1)`,
+                    opacity: 1,
+                    offset: 0.55,
+                },
+                { transform: `translate(calc(-50% + ${tx}px), ${ty}px) scale(0.3)`, opacity: 0.2 },
+            ];
+            duration = 1300;
+        } else {
+            const drift = (Math.random() - 0.5) * 160;
+            frames = [
+                { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+                { transform: 'translate(-50%, -40px) scale(1)', opacity: 1, offset: 0.12 },
+                { transform: `translate(calc(-50% + ${drift}px), ${-H - 40}px) scale(0.85)`, opacity: 0 },
+            ];
+            duration = 3200;
+        }
+        const anim = dot.animate(frames, { duration, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'forwards' });
+        anim.onfinish = () => {
+            dot.remove();
+            done?.();
+        };
+    }
+
     function arrive(it) {
-        const t = T[it[1]];
-        if (!t.el) return;
-        t.got++;
-        t.w = t.h0 + (t.h1 - t.h0) * (t.got / per[it[1]]);
-        t.el.classList.remove('hit');
-        void t.el.offsetWidth;
-        t.el.classList.add('hit');
         say(it);
-        layout();
+        if (it[1] < 0) {
+            fly(it);
+            return;
+        }
+        const t = T[it[1]];
+        if (!t.el || !live.includes(t)) {
+            fly([it[0], -1, it[2]]);
+            return;
+        }
+        fly(it, () => {
+            t.got++;
+            t.w = t.h0 + (t.h1 - t.h0) * (t.got / per[it[1]]);
+            t.el.classList.remove('hit');
+            void t.el.offsetWidth;
+            t.el.classList.add('hit');
+            layout();
+        });
     }
 
     box.classList.add('on');
+    place();
     layout();
-    const ro = new ResizeObserver(layout);
+    // A new frame size: the sizes follow, the places are kept in proportion.
+    let lastW = W;
+    let lastH = H;
+    const ro = new ResizeObserver(() => {
+        const ow = lastW;
+        const oh = lastH;
+        targets();
+        if (ow && oh && (W !== ow || H !== oh)) {
+            for (const t of live) {
+                t.x *= W / ow;
+                t.y *= H / oh;
+            }
+        }
+        lastW = W;
+        lastH = H;
+        layout();
+    });
     ro.observe(box);
+    const io = new IntersectionObserver(([e]) => {
+        visible = e.isIntersecting;
+        run();
+    });
+    io.observe(box);
+    const onShow = () => run();
+    document.addEventListener('visibilitychange', onShow);
     let k = 0;
     let timer = 0;
     const step = () => {
@@ -364,7 +563,10 @@ function startMosaic({ since = 0 } = {}) {
         playing: () => k < queue.length,
         destroy() {
             clearTimeout(timer);
+            cancelAnimationFrame(raf);
             ro.disconnect();
+            io.disconnect();
+            document.removeEventListener('visibilitychange', onShow);
             probe.remove();
         },
     };

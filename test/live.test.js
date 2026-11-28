@@ -931,7 +931,7 @@ test('the build writes an RSS feed, story titles as headings, and a service work
     assert.match(rss, /<link>https:\/\/live\.gazette\.bg\/s\/rss12345\/<\/link>/);
     assert.ok(rss.includes('Заглавие &lt;с&gt; „кавички“'), 'titles are escaped');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /<h2 class="tile-title">/);
+    assert.match(home, /<h2 class="b-title">/);
     assert.match(home, /application\/rss\+xml/);
     const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
     const v = home.match(/style\.css\?v=(\w+)/)[1];
@@ -1045,7 +1045,7 @@ test('election silence hides calls to vote from anyone, not the news that a vote
     );
 });
 
-test('the mosaic: the most talked about first, with what it needs to play the last hour', async () => {
+test('the bubbles: the most talked about first, with what they need to play the last hour', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
     const loud = story(
         ['bta', 'euronews', 'bnr', 'mediapool', 'sega', 'clubz', 'fakti', '24chasa', 'bnt', 'dnevnik'].map((o, i) =>
@@ -1073,10 +1073,7 @@ test('the mosaic: the most talked about first, with what it needs to play the la
         assert.equal(t, 0);
         assert.ok(data.outlets[o][1]);
     }
-    // Each topic has its own colour, on its tile and on its page.
-    const colour = home.match(/<li class="tile" style="--c:(#[0-9a-f]{6})[^"]*" data-id="loud1234"/)[1];
-    const page = fs.readFileSync(path.join(out, 's', 'loud1234', 'index.html'), 'utf8');
-    assert.ok(page.includes(`--c:${colour}`));
+    assert.match(home, /<li class="bubble" data-id="loud1234"/);
     fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -1110,9 +1107,7 @@ test('a story page: how much it is talked about, the videos, then the timeline f
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /class="mosaic feed"/);
-    assert.match(home, /Откъде идва всичко това/);
-    assert.match(home, /За последните 24 часа 9 източника публикуваха 9 материала\./);
+    assert.match(home, /class="bubbles feed"/);
     fs.rmSync(out, { recursive: true, force: true });
 });
 

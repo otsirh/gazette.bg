@@ -1,7 +1,7 @@
 // Pictures for shared links and app icons, made at build time with Satori and
-// resvg, in the site's look: ink on paper, one red for what is live. A shared
-// story shows its headline; the front page shows the three topics talked
-// about most, each set as big as it is talked about. A failure here
+// resvg, in the site's look: glass on sky, one red for what is live. A
+// shared story shows its headline; the front page shows the three topics
+// talked about most, each as big as it is talked about. A failure here
 // never fails an update: the page keeps the site's default picture.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,9 +16,11 @@ const H = 630;
 const AI_LABEL = 'Написано от изкуствен интелект';
 
 const C = {
-    bg: '#f5f3ee',
-    text: '#111110',
-    muted: '#6f6c64',
+    bg: '#a9d6f7',
+    sky: 'linear-gradient(180deg, #6cb8f0 0%, #9fd2f7 45%, #e3f2fc 100%)',
+    glass: 'rgba(255, 255, 255, 0.55)',
+    text: '#0e1a2b',
+    muted: '#2e3d52',
     hot: '#e0301e',
     line: '#dcd8cf',
 };
@@ -85,8 +87,8 @@ export function titleSize(text) {
 // One story: the headline, and nothing that changes by the hour (no
 // temperature, level or counts), so the picture a shared link shows stays
 // true, and the same picture is made on every update.
-export async function storyImage({ title, colour = [C.bg, C.text] }) {
-    const [bg, fg] = colour;
+export async function storyImage({ title }) {
+    const fg = C.text;
     return render(
         el(
             'div',
@@ -94,13 +96,14 @@ export async function storyImage({ title, colour = [C.bg, C.text] }) {
                 ...page,
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                background: bg,
+                background: C.bg,
+                backgroundImage: C.sky,
                 fontFamily: FONT,
                 color: fg,
             },
             [
                 el('div', { justifyContent: 'space-between', alignItems: 'center' }, [
-                    brand(fg, fg),
+                    brand(fg),
                     el('div', { fontSize: 22, opacity: 0.8 }, AI_LABEL),
                 ]),
                 el(
@@ -125,9 +128,10 @@ function tileEl(t, size, style) {
             flexDirection: 'column',
             justifyContent: 'flex-end',
             padding: 18,
-            borderRadius: 16,
-            background: t.colour[0],
-            color: t.colour[1],
+            borderRadius: 28,
+            background: C.glass,
+            border: '2px solid rgba(255, 255, 255, 0.8)',
+            color: C.text,
             overflow: 'hidden',
             ...style,
         },
@@ -159,6 +163,7 @@ export async function homeImage(top) {
                 flexDirection: 'column',
                 gap: 18,
                 background: C.bg,
+                backgroundImage: C.sky,
                 fontFamily: FONT,
                 color: C.text,
             },
