@@ -1,9 +1,9 @@
 /* live.gazette.bg — what Bulgaria is talking about.
-   Glass over sky. The sky is behind every page; everything on it is frosted
-   glass: light, translucent, blurred, with a bright edge and a soft shadow.
-   On the front page the topics are clear glass bubbles in a framed patch of
-   sky; only their size, and the size of their title, says how much each is
-   talked about. At night the sky is dark and the glass is smoked. */
+   On the front page the topics are orbs in a framed patch of sky: each as
+   big as it is talked about, coloured as a heat map (blue when quiet,
+   through teal and yellow, to orange and red when everyone talks about it),
+   beating as fast as items come in. Everything else is plain: clean white
+   cards on a soft grey-blue, no glass. */
 
 @font-face {
     font-family: "Unbounded";
@@ -27,10 +27,11 @@
         radial-gradient(45% 30% at 78% 14%, rgb(255 255 255 / 0.45), transparent 70%),
         radial-gradient(50% 35% at 60% 78%, rgb(255 255 255 / 0.35), transparent 70%),
         linear-gradient(180deg, #6cb8f0 0%, #9fd2f7 38%, #d4ecfb 72%, #f1f8fd 100%);
-    --glass: rgb(255 255 255 / 0.42);
-    --glass-strong: rgb(255 255 255 / 0.62);
+    --glass: #ffffff;
+    --glass-strong: #ffffff;
     --edge: rgb(255 255 255 / 0.7);
     --shadow: 0 1px 1px rgb(20 50 90 / 0.04), 0 12px 40px -12px rgb(20 50 90 / 0.25);
+    --page: #eef2f7;
     --ink: #0e1a2b;
     --ink-2: #2e3d52;
     --muted: #55657c;
@@ -62,10 +63,11 @@
             radial-gradient(1px 1px at 58% 30%, rgb(255 255 255 / 0.5), transparent),
             radial-gradient(60% 50% at 70% 10%, rgb(90 120 255 / 0.25), transparent 70%),
             linear-gradient(180deg, #08112a 0%, #132552 55%, #23356a 100%);
-        --glass: rgb(20 28 52 / 0.42);
-        --glass-strong: rgb(20 28 52 / 0.62);
+        --glass: #161d2e;
+        --glass-strong: #1c2438;
         --edge: rgb(255 255 255 / 0.14);
         --shadow: 0 12px 40px -12px rgb(0 0 0 / 0.55);
+        --page: #0c1120;
         --ink: #eef3fb;
         --ink-2: #c6d1e2;
         --muted: #93a3bd;
@@ -86,13 +88,11 @@
 html {
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
-    background: #9fd2f7;
 }
 body {
     margin: 0;
     min-height: 100vh;
-    background: var(--sky);
-    background-attachment: fixed;
+    background: var(--page);
     color: var(--ink);
     font: 400 17px / 1.55 var(--font);
     font-variant-numeric: tabular-nums;
@@ -155,9 +155,8 @@ button {
     top: 12px;
 }
 
-/* The glass: a frosted, light, translucent surface with a bright edge. */
+/* Surfaces: plain white cards with a hairline and a soft shadow. */
 .topbar-inner,
-.frame,
 .s-hero,
 .block,
 .panel,
@@ -169,11 +168,8 @@ button {
 .toast,
 .whisper {
     background: var(--glass);
-    backdrop-filter: var(--blur);
-    -webkit-backdrop-filter: var(--blur);
     box-shadow:
-        inset 0 1px 0 var(--edge),
-        inset 0 0 0 1px rgb(255 255 255 / 0.25),
+        0 0 0 1px var(--rule),
         var(--shadow);
 }
 
@@ -225,7 +221,7 @@ button {
     transition: background 0.2s;
 }
 .toplinks a:hover {
-    background: rgb(255 255 255 / 0.45);
+    background: var(--page);
 }
 .status {
     font-size: 13px;
@@ -320,9 +316,10 @@ button {
     margin: 10px max(12px, env(safe-area-inset-left)) 16px;
     border-radius: 32px;
     overflow: hidden;
-    background:
-        radial-gradient(50% 40% at 25% 30%, rgb(255 255 255 / 0.35), transparent 70%),
-        radial-gradient(40% 35% at 80% 75%, rgb(255 255 255 / 0.25), transparent 70%), rgb(255 255 255 / 0.16);
+    background: var(--sky);
+    box-shadow:
+        0 0 0 1px var(--rule),
+        var(--shadow);
 }
 @media (min-width: 1224px) {
     .frame {
@@ -350,26 +347,42 @@ button {
     min-width: 180px;
     min-height: 180px;
     border-radius: 50%;
-    color: var(--ink);
+    color: var(--fg, var(--ink));
     text-align: center;
-    /* Clear glass: frosted white, a highlight up left, a rim of light. */
-    background:
-        radial-gradient(circle at 30% 24%, rgb(255 255 255 / 0.85) 0%, rgb(255 255 255 / 0.2) 24%, transparent 42%),
-        radial-gradient(circle at 70% 88%, rgb(255 255 255 / 0.35) 0%, transparent 45%), rgb(255 255 255 / 0.38);
-    backdrop-filter: blur(10px) saturate(1.5);
-    -webkit-backdrop-filter: blur(10px) saturate(1.5);
+    /* A glowing sphere of its heat colour: a bright core up left, a deeper
+       rim, and a halo of the same colour. */
+    background: radial-gradient(
+        circle at 34% 30%,
+        color-mix(in srgb, var(--c) 45%, #fff) 0%,
+        var(--c) 46%,
+        color-mix(in srgb, var(--c) 72%, #000) 100%
+    );
     box-shadow:
-        inset 0 2px 1px rgb(255 255 255 / 0.9),
-        inset 0 -12px 26px rgb(120 170 220 / 0.25),
-        inset 0 0 0 1px rgb(255 255 255 / 0.65),
-        0 18px 40px -18px rgb(20 60 110 / 0.45);
-    transition:
-        transform 0.3s var(--ease),
-        filter 0.3s;
+        inset 0 -8px 22px rgb(0 0 0 / 0.12),
+        0 0 18px color-mix(in srgb, var(--c) 45%, transparent),
+        0 10px 30px -10px color-mix(in srgb, var(--c) 70%, #000);
+    animation: beat var(--beat, 3s) ease-in-out infinite;
+    transition: filter 0.3s;
+}
+@keyframes beat {
+    0%,
+    100% {
+        transform: scale(1);
+        box-shadow:
+            inset 0 -8px 22px rgb(0 0 0 / 0.12),
+            0 0 18px color-mix(in srgb, var(--c) 45%, transparent),
+            0 10px 30px -10px color-mix(in srgb, var(--c) 70%, #000);
+    }
+    50% {
+        transform: scale(var(--amp, 1.03));
+        box-shadow:
+            inset 0 -8px 22px rgb(0 0 0 / 0.1),
+            0 0 38px color-mix(in srgb, var(--c) 70%, transparent),
+            0 10px 34px -10px color-mix(in srgb, var(--c) 70%, #000);
+    }
 }
 .bubble a:hover {
-    transform: scale(1.04);
-    filter: brightness(1.06);
+    filter: brightness(1.08) saturate(1.08);
 }
 .bubble a:focus-visible {
     outline: 3px solid var(--ink);
@@ -389,7 +402,7 @@ button {
     text-align: center;
 }
 .b-title {
-    text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 .b-probe {
     position: absolute;
@@ -399,12 +412,14 @@ button {
     pointer-events: none;
 }
 .bubble.hit a {
-    animation: hit 1s var(--ease);
+    animation:
+        hit 0.9s var(--ease),
+        beat var(--beat, 3s) ease-in-out 0.9s infinite;
 }
 @keyframes hit {
-    25% {
-        transform: scale(1.08);
-        filter: brightness(1.12);
+    30% {
+        transform: scale(1.09);
+        filter: brightness(1.15);
     }
 }
 .bubble .badge-new {
@@ -414,7 +429,7 @@ button {
     transform: translateX(-50%);
 }
 
-/* With JavaScript: packed, the hottest in the middle, floating a little. */
+/* With JavaScript: packed, the hottest in the middle. */
 .bubbles.on {
     display: block;
     position: relative;
@@ -508,7 +523,7 @@ button {
     padding: 8px 0 30px;
     border-radius: 32px;
     overflow: hidden;
-    background: radial-gradient(70% 60% at 0% 0%, rgb(255 255 255 / 0.45), transparent 70%), var(--glass);
+    background: var(--glass);
 }
 @media (max-width: 900px) {
     .s-hero {
@@ -541,6 +556,21 @@ button {
     font-size: 14.5px;
     color: var(--ink-2);
 }
+.s-orb {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle at 34% 30%,
+        color-mix(in srgb, var(--c) 45%, #fff) 0%,
+        var(--c) 50%,
+        color-mix(in srgb, var(--c) 72%, #000) 100%
+    );
+    box-shadow: 0 0 10px color-mix(in srgb, var(--c) 60%, transparent);
+    animation: beat var(--beat, 3s) ease-in-out infinite;
+    flex: none;
+}
 .s-kicker {
     display: flex;
     align-items: center;
@@ -548,7 +578,7 @@ button {
     margin: 18px 0 0;
     font-size: 14px;
     font-weight: 700;
-    color: var(--live);
+    color: var(--ink-2);
 }
 .ai-note {
     margin: 0 0 6px;
@@ -809,8 +839,6 @@ button {
     height: 62px;
     border-radius: 50%;
     background: rgb(255 255 255 / 0.25);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
     color: #fff;
     transform: translate(-50%, -50%);
@@ -1053,12 +1081,9 @@ button {
     padding: 18px;
     border-radius: 22px;
     color: var(--ink);
-    background: radial-gradient(70% 70% at 15% 10%, rgb(255 255 255 / 0.55), transparent 60%), var(--glass);
-    backdrop-filter: var(--blur);
-    -webkit-backdrop-filter: var(--blur);
+    background: var(--glass);
     box-shadow:
-        inset 0 1px 0 var(--edge),
-        inset 0 0 0 1px rgb(255 255 255 / 0.3),
+        0 0 0 1px var(--rule),
         var(--shadow);
     transition: transform 0.2s var(--ease);
 }

@@ -1073,7 +1073,7 @@ test('the bubbles: the most talked about first, with what they need to play the 
         assert.equal(t, 0);
         assert.ok(data.outlets[o][1]);
     }
-    assert.match(home, /<li class="bubble" data-id="loud1234"/);
+    assert.match(home, /<li class="bubble" style="--c:#[0-9a-f]{6};--fg:#[0-9a-f]{6};--beat:[\d.]+s;--amp:[\d.]+" data-id="loud1234"/);
     fs.rmSync(out, { recursive: true, force: true });
 });
 

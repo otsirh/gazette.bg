@@ -149,10 +149,11 @@ const version = () => document.body.dataset.version;
 
 // ─── The bubbles ────────────────────────────────────────────────────────
 //
-// A bubble per topic, its area its heat, moving like real balloons: they
-// drift, bump into each other and bounce, and the middle pulls the big ones
-// hardest, so a topic that grows pushes the others aside on its way to the
-// centre. Each shows only its title, as big as fits. The last hour plays
+// An orb per topic, its area its heat, its colour its heat on a heat map,
+// beating as fast as items come in. The orbs stand still until a topic's
+// size changes; then they bump into each other and the middle pulls the big
+// ones hardest, so a topic that grows pushes the others aside on its way to
+// the centre, and they settle again. Each shows only its title, as big as fits. The last hour plays
 // again: each item rises from the bottom as its outlet's icon and flies into
 // its bubble, which grows (the pack follows), or, if its topic has no
 // bubble, rises through the sky; a pill says which outlet wrote about what,
@@ -257,11 +258,12 @@ function startMosaic({ since = 0 } = {}) {
     }
 
     // ─── Physics ──────────────────────────────────────────────────────
-    // Each bubble has a place, a speed and a size it grows toward. The
-    // middle pulls every bubble, the big ones harder, so a topic that grows
-    // works its way to the centre; bubbles that touch push each other apart
-    // (the heavier moves less) and bounce a little; the frame's edges hold
-    // them in; a slow drift keeps them alive.
+    // Each orb has a place, a speed and a size it grows toward. The middle
+    // pulls every orb, the big ones harder, so a topic that grows works its
+    // way to the centre; orbs that touch push each other apart (the heavier
+    // moves less) and bounce a little; the frame's edges hold them in. Once
+    // everything has settled the orbs stand still, and move again only when
+    // a topic's size changes.
     let W = 0;
     let H = 0;
     let scale = 1;
@@ -314,11 +316,12 @@ function startMosaic({ since = 0 } = {}) {
             t.vx = 0;
             t.vy = 0;
             t.r = t.goal * k;
-            t.phase = i * 1.37;
         });
+        // Settle before the first frame, so the page opens at rest.
+        for (let n = 0; n < 300; n++) stepPhysics(16.7);
     }
 
-    function stepPhysics(dt, time) {
+    function stepPhysics(dt) {
         const f = Math.min(2.5, dt / 16.7);
         const cx = W / 2;
         const cy = H / 2;
@@ -330,9 +333,6 @@ function startMosaic({ since = 0 } = {}) {
             const pull = 0.0011 * (0.25 + (t.goal / rMax) ** 2);
             t.vx += (cx - t.x) * pull * f;
             t.vy += (cy - t.y) * pull * f * (W / H);
-            // A slow drift, so nothing ever stands still.
-            t.vx += Math.sin(time / 2300 + t.phase) * 0.012 * f;
-            t.vy += Math.cos(time / 2900 + t.phase * 1.3) * 0.012 * f;
         }
         // Touching bubbles push apart and bounce.
         for (let pass = 0; pass < 3; pass++) {
@@ -406,9 +406,12 @@ function startMosaic({ since = 0 } = {}) {
         raf = 0;
         const dt = last ? Math.min(64, time - last) : 16.7;
         last = time;
-        stepPhysics(dt, time);
+        stepPhysics(dt);
         draw();
-        if (visible && !document.hidden) raf = requestAnimationFrame(frame);
+        // At rest once nothing moves and every orb has its size: the loop
+        // stops until a size changes again.
+        const moving = live.some((t) => Math.abs(t.vx) + Math.abs(t.vy) > 0.03 || Math.abs(t.goal - t.r) > 0.3);
+        if (moving && visible && !document.hidden) raf = requestAnimationFrame(frame);
     }
     const run = () => {
         if (!raf && visible && !document.hidden && !calm) {
@@ -420,7 +423,7 @@ function startMosaic({ since = 0 } = {}) {
         targets();
         if (calm) {
             // Without motion: settle at once, then stand still.
-            for (let n = 0; n < 240; n++) stepPhysics(16.7, n * 16.7);
+            for (let n = 0; n < 240; n++) stepPhysics(16.7);
             draw();
         } else run();
     }

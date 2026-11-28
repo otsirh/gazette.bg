@@ -296,9 +296,10 @@ function footer() {
 
 // ─── Front page ─────────────────────────────────────────────────────────
 //
-// Bubbles, and nothing else: a bubble of glass per topic, as big as Bulgaria
-// talks about it right now, the most talked about in the middle, each
-// showing only its title, as big as fits. On the
+// Orbs, and nothing else: an orb per topic, as big as Bulgaria talks about
+// it right now, coloured as a heat map (red is hot, blue is quiet) and
+// beating as fast as items come in, the most talked about in the middle,
+// each showing only its title, as big as fits. On the
 // page the last hour plays again: each new item makes its bubble grow, and a
 // pill says which outlet wrote about it, and when (live.js packs the
 // bubbles); after that, what comes in arrives on its own. The bubbles float
@@ -328,6 +329,44 @@ function newestOutlets(story, now, max) {
         if (out.length === max) break;
     }
     return out;
+}
+
+// A topic's colour is its heat, as on a heat map: blue when it is barely
+// talked about, through teal and yellow to orange and red when everyone is
+// on it. [background, text]
+const HEAT_STOPS = [
+    [0, [58, 134, 255]],
+    [0.3, [38, 190, 180]],
+    [0.55, [255, 206, 58]],
+    [0.78, [255, 136, 62]],
+    [1, [228, 52, 66]],
+];
+export function heatColour(temp) {
+    const f = Math.max(0, Math.min(1, (temp - 25) / 65));
+    let c = HEAT_STOPS.at(-1)[1];
+    for (let k = 1; k < HEAT_STOPS.length; k++) {
+        if (f <= HEAT_STOPS[k][0]) {
+            const [f0, c0] = HEAT_STOPS[k - 1];
+            const [f1, c1] = HEAT_STOPS[k];
+            const t = (f - f0) / (f1 - f0);
+            c = c0.map((v, i) => Math.round(v + (c1[i] - v) * t));
+            break;
+        }
+    }
+    const hex = `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    // Dark text where the colour is light (teal to orange), white elsewhere.
+    const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+    return [hex, lum > 0.55 ? '#1a1206' : '#ffffff'];
+}
+
+// An orb's colour, and its pulse: the more came in over the last hour, the
+// faster it beats; the hotter it is, the stronger.
+function orbVars(r, now) {
+    const [c, fg] = heatColour(tempOf(r.heat));
+    const n = lastHourOf(r.story, now);
+    const beat = Math.max(0.8, 3.6 / (1 + n / 4));
+    const amp = 1.015 + 0.05 * Math.min(1, tempOf(r.heat) / 90);
+    return `--c:${c};--fg:${fg};--beat:${beat.toFixed(2)}s;--amp:${amp.toFixed(3)}`;
 }
 
 // A tile says only what the topic is: its title, as big as the tile allows
@@ -388,9 +427,9 @@ const capFirst = (t) => String(t).replace(/^(\p{Ll})/u, (c) => c.toUpperCase());
 
 const HOME_MAX = 16;
 
-function bubble(r) {
+function bubble(r, now) {
     const s = r.story;
-    return `<li class="bubble" data-id="${esc(s.id)}" ${cardData(r)}>
+    return `<li class="bubble" style="${orbVars(r, now)}" data-id="${esc(s.id)}" ${cardData(r)}>
     <a href="/s/${esc(s.id)}/"><span class="ago" hidden></span><h2 class="b-title">${esc(s.title)}</h2></a>
 </li>`;
 }
@@ -429,12 +468,12 @@ function frontPage(state, ranked, now, clock) {
 ${topbar(state, now)}
 <main id="main">
 <h1 class="sr-only">За какво говори България сега</h1>
-<p class="home-ai wrap">${AI_TAG}Темите и заглавията са написани автоматично от изкуствен интелект, без човешка редакция; може да има грешки. Колкото по-голям е балонът, толкова повече се говори. <a href="/about/">Как работи</a></p>
+<p class="home-ai wrap">${AI_TAG}Темите и заглавията са написани автоматично от изкуствен интелект, без човешка редакция; може да има грешки. Колкото по-голямо и по-червено е кълбото, толкова повече се говори; колкото по-бързо пулсира, толкова повече ново пристига. <a href="/about/">Как работи</a></p>
 ${state.silence ? '<p class="silence wrap">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
 <div class="since wrap" data-since hidden></div>
 ${
     shown.length
-        ? `<section class="frame" aria-label="Темите"><ol class="bubbles feed" id="topics" data-bubbles aria-label="Темите, най-обсъжданата първа">${shown.map(bubble).join('')}</ol><p class="whisper" data-whisper aria-hidden="true" hidden></p></section>
+        ? `<section class="frame" aria-label="Темите"><ol class="bubbles feed" id="topics" data-bubbles aria-label="Темите, най-обсъжданата първа">${shown.map((r) => bubble(r, now)).join('')}</ol><p class="whisper" data-whisper aria-hidden="true" hidden></p></section>
 <script type="application/json" data-mosaic-data>${json}</script>`
         : '<p class="empty wrap">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>'
 }
@@ -630,7 +669,7 @@ ${topbar(state, now)}
     <div class="wrap narrow">
         <a class="back" href="/">← За какво говори България</a>
         ${cold ? '<p class="cold-note">За тази тема вече почти не се пише и я няма на началната страница. Страницата остава, за да работят споделените линкове.</p>' : ''}
-        ${lead ? '<p class="s-kicker"><span class="live-dot" aria-hidden="true"></span>За това се говори най-много сега</p>' : ''}
+        <p class="s-kicker"><span class="s-orb" style="${orbVars(r, now)}" aria-hidden="true"></span>${lead ? 'За това се говори най-много сега' : esc({ hot: 'Всички говорят за това', warm: 'Говори се', cool: 'Утихва' }[r.level.id])}</p>
         <p class="ai-note ai-top">${AI_TAG}Заглавието и всичко на тази страница освен заглавията на медиите е написано автоматично от изкуствен интелект по ${plural(s.items.length, 'публикация', 'публикации')} на ${plural(r.trust.outlets, 'медия', 'медии')}, без човешка редакция. Може да има грешки: всяко твърдение води към публикацията, от която е взето, проверявай там. <a href="/about/">Как работи</a></p>
         <h1 class="s-title">${esc(s.title)}</h1>
         ${s.summary ? `<p class="s-lede">${esc(s.summary)}</p>` : ''}
