@@ -704,7 +704,7 @@ test('a cold story and a remembered one keep their pages; „Никой не к�
     };
     await buildSite(state, { now: NOW, outDir: out, images: false });
     const coldPage = fs.readFileSync(path.join(out, 's', 'cold1234', 'index.html'), 'utf8');
-    assert.match(coldPage, /Тази новина изстина/);
+    assert.match(coldPage, /вече почти не се пише/);
     assert.match(coldPage, /<meta name="robots" content="noindex"/);
     const gonePage = fs.readFileSync(path.join(out, 's', 'gone1234', 'index.html'), 'utf8');
     assert.match(gonePage, /Забравена история/);
@@ -931,7 +931,7 @@ test('the build writes an RSS feed, story titles as headings, and a service work
     assert.match(rss, /<link>https:\/\/live\.gazette\.bg\/s\/rss12345\/<\/link>/);
     assert.ok(rss.includes('Заглавие &lt;с&gt; „кавички“'), 'titles are escaped');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /<h3 class="topic-title">/);
+    assert.match(home, /<h2 class="t-title">/);
     assert.match(home, /application\/rss\+xml/);
     const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
     const v = home.match(/style\.css\?v=(\w+)/)[1];
@@ -950,16 +950,17 @@ test('plain words: a name with a number gets quotes, kinds and trust in everyday
     fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('the wire opens the outlet’s own article, not our page', async () => {
+test('a topic leads to its page, and its articles to the outlet’s own', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
-    const s = story([item('a', 'bta', 0.5, { url: 'https://www.bta.bg/a1' }), item('b', 'euronews', 0.4)], {
-        id: 'just1234',
-    });
+    const s = story(
+        [item('a', 'bta', 0.5, { url: 'https://www.bta.bg/a1' }), item('b', 'euronews', 0.4), item('c', 'bnr', 0.4)],
+        { id: 'just1234' },
+    );
     await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    const rail = home.slice(home.indexOf('class="wire"'), home.indexOf('</ol>', home.indexOf('class="wire"')));
-    assert.ok(rail.includes('href="https://www.bta.bg/a1" rel="noopener" target="_blank"'));
-    assert.ok(!rail.includes('href="/s/'));
+    assert.ok(home.includes('href="/s/just1234/"'));
+    const page = fs.readFileSync(path.join(out, 's', 'just1234', 'index.html'), 'utf8');
+    assert.ok(page.includes('href="https://www.bta.bg/a1" rel="noopener" target="_blank"'));
     fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -1007,7 +1008,7 @@ test('the law on every page: AI marked where its text begins, nothing from YouTu
     const body = home.slice(home.indexOf('<main'));
     assert.ok(body.indexOf('написани автоматично от изкуствен интелект') < body.indexOf('Нов закон'));
     assert.ok(home.includes('class="ai-tag"'));
-    assert.ok(page.indexOf('class="ai-note ai-top"') < page.indexOf('<h1>'));
+    assert.ok(page.indexOf('class="ai-note ai-top"') < page.indexOf('<h1'));
     assert.ok(page.includes('content="Обобщено от изкуствен интелект: Парламентът прие закона."'));
     assert.match(rss, /<description>Обобщено от изкуствен интелект: Парламентът прие закона\.<\/description>/);
     assert.ok(page.includes('class="vface"'));
@@ -1044,35 +1045,28 @@ test('election silence hides calls to vote from anyone, not the news that a vote
     );
 });
 
-test('pulse: the flow sends each new item to its topic, the rest to „Други теми“', async () => {
-    const { flowOf, contributors, heatCurve, axisTicks, buckets, sofiaOffset } = await import('../live/lib/pulse.js');
-    const a = story([item('a1', 'bta', 0.1), item('a2', 'euronews', 0.3)], { id: 'aaaa1111' });
-    const b = story([item('b1', 'bnr', 0.2), item('b2', 'mediapool', 2)], { id: 'bbbb2222' });
-    const ranked = rankStories([a, b], NOW);
-    const { top, latest } = flowOf(ranked, NOW, { rows: 3, topics: 1 });
-    assert.equal(top.length, 1);
-    assert.deepEqual(
-        latest.map((x) => x.item.id),
-        ['a1', 'b1', 'a2'],
-        'newest first',
+test('the bigger the headline, the more it is talked about', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    const loud = story(
+        ['bta', 'euronews', 'bnr', 'mediapool', 'sega', 'clubz', 'fakti', '24chasa', 'bnt', 'dnevnik'].map((o, i) =>
+            item(`l${i}`, o, 0.2),
+        ),
+        { id: 'loud1234', title: 'Голяма тема' },
     );
-    const topId = top[0].story.id;
-    for (const x of latest) assert.equal(x.topic, x.story.id === topId ? 0 : -1);
-    // Who adds the heat: the shares add up to the whole.
-    const c = contributors(b, NOW);
-    assert.ok(Math.abs(c.reduce((s, e) => s + e.share, 0) - 1) < 1e-9);
-    // The curve ends at the heat now.
-    const curve = heatCurve(a, NOW, undefined, 10);
-    assert.equal(curve.length, 11);
-    assert.ok(Math.abs(curve.at(-1).heat - heatAt(a, NOW)) < 1e-9);
-    // Axis ticks fall on whole hours of Sofia time.
-    const { ticks } = axisTicks(NOW - 30 * HOUR, NOW, 6);
-    assert.ok(ticks.length >= 2 && ticks.length <= 6);
-    for (const t of ticks) assert.equal((t + sofiaOffset(t)) % (6 * HOUR), 0);
-    assert.deepEqual(buckets([{ at: 0 }, { at: 4 }, { at: 9 }, { at: 10 }], 0, 10, 2), [2, 2]);
+    const quiet = story([item('q1', 'bta', 0.5), item('q2', 'euronews', 0.5), item('q3', 'bnr', 0.5)], {
+        id: 'quiet123',
+        title: 'Малка тема',
+    });
+    await buildSite({ updatedAt: NOW, stories: [quiet, loud], sources: {} }, { now: NOW, outDir: out, images: false });
+    const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    const size = (id) => Number(home.match(new RegExp(`--s:([\\d.]+)" data-story="${id}"`))[1]);
+    assert.equal(size('loud1234'), 1, 'the most talked about is full size');
+    assert.ok(size('quiet123') < 0.5, 'a quieter one is clearly smaller');
+    assert.ok(home.indexOf('Голяма тема') < home.indexOf('Малка тема'), 'the loudest comes first');
+    fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('a story page: why it is hot, how it grew, and its timeline from the first item to now', async () => {
+test('a story page: how much it is talked about, the videos, then the timeline from the first item to now', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
     const outlets = ['bta', 'euronews', 'mediapool', 'clubz', 'fakti', 'economic', 'bnr', 'dnevnik'];
     const items = [
@@ -1088,14 +1082,10 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     const s = story(items, { id: 'grow1234', title: 'Тема', summary: 'Обобщение', timeline });
     await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
     const page = fs.readFileSync(path.join(out, 's', 'grow1234', 'index.html'), 'utf8');
-    assert.match(page, /id="why"/);
-    assert.match(page, /Как се разгоря/);
-    assert.match(page, /Кой говори най-много/);
+    assert.match(page, /медии пишат<\/b> за това/);
     assert.ok(!/\d°/.test(page.replace(/<[^>]+>/g, ' ')), 'no degrees anywhere');
-    assert.match(page, /href="#timeline"/);
     // Videos come before the timeline, in the page and in the chips at the top.
     assert.ok(page.indexOf('id="videos"') < page.indexOf('id="timeline"'));
-    assert.ok(page.indexOf('href="#videos"') < page.indexOf('href="#timeline"'));
     // Oldest first: the first item, then the steps, then now.
     const first = page.indexOf('Първата публикация');
     const step0 = page.indexOf('Министър 0');
@@ -1106,9 +1096,9 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /class="sky"/);
-    assert.match(home, /Откъде идва информацията/);
-    assert.match(home, /За последните 24 часа: <b>9 публикации<\/b> от <b>9 източника<\/b>/);
+    assert.match(home, /class="tlist feed"/);
+    assert.match(home, /Откъде идва всичко това/);
+    assert.match(home, /За последните 24 часа: 9 публикации от 9 източника\./);
     fs.rmSync(out, { recursive: true, force: true });
 });
 
