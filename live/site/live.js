@@ -4,9 +4,8 @@
 // - Times tick ("преди 3 мин").
 // - New updates slide in: a bar offers them, a tap swaps the page in place,
 //   so the reader keeps their scroll and never sees a reload. Items that
-//   came in since fly into the sky at the top.
-// - The sky (sky.js) replays the day for a reader who comes from elsewhere.
-// - On a story, a dot on a small curve follows the timeline as it scrolls.
+//   the bubbles play what came in since.
+// - The front page's bubbles play the last hour, then stay live.
 // - A returning reader who asks for it sees what changed since their last
 //   visit, marked on the cards. Nothing is kept on the device until they
 //   switch it on (ЗЕТ чл. 4а: storage only for a service explicitly asked
@@ -148,90 +147,437 @@ function sinceBar({ fresh, updated }) {
 
 const version = () => document.body.dataset.version;
 
-// The newest item the flow showed, so the next update can mark what is new.
-const newestInFlow = () =>
-    Math.max(0, ...[...document.querySelectorAll('.fi time[data-ts]')].map((t) => Number(t.dataset.ts)));
+// ─── The bubbles ────────────────────────────────────────────────────────
+//
+// An orb per topic, its area its heat, its colour its heat on a heat map,
+// beating as fast as items come in. The orbs stand still until a topic's
+// size changes; then they bump into each other and the middle pulls the big
+// ones hardest, so a topic that grows pushes the others aside on its way to
+// the centre, and they settle again. Each shows only its title, as big as fits. The last hour plays
+// again: each item rises from the bottom as its outlet's icon and flies into
+// its bubble, which grows (the pack follows), or, if its topic has no
+// bubble, rises through the sky; a pill says which outlet wrote about what,
+// and when. After an update, only what is new plays.
 
-function markArrivals(since) {
-    if (!since) return;
-    for (const t of document.querySelectorAll('.fi time[data-ts]')) {
-        if (Number(t.dataset.ts) > since) t.closest('.fi')?.classList.add('arrive');
+const PLAY_MS = 750;
+const fmtHM = new Intl.DateTimeFormat('bg-BG', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
+
+// Front-chain-free greedy packing: the biggest at the centre, every next one
+// at the spot touching two placed ones that is nearest the centre, where the
+// distance is measured on an ellipse of the frame's shape (ax by ay).
+function pack(radii, ax, ay, gap) {
+    const P = [];
+    const near = (x, y) => (x / ax) ** 2 + (y / ay) ** 2;
+    const free = (x, y, r) => P.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + gap - 1e-6);
+    for (const r of radii) {
+        if (!P.length) {
+            P.push({ x: 0, y: 0, r });
+            continue;
+        }
+        let best = null;
+        const consider = (x, y) => {
+            if (!free(x, y, r)) return;
+            const d = near(x, y);
+            if (!best || d < best.d) best = { x, y, d };
+        };
+        // Around each placed bubble, on its own: a few directions.
+        for (const p of P) {
+            for (let k = 0; k < 12; k++) {
+                const a = (k / 12) * Math.PI * 2;
+                consider(p.x + Math.cos(a) * (p.r + r + gap), p.y + Math.sin(a) * (p.r + r + gap));
+            }
+        }
+        // Touching two placed bubbles at once: the tight spots.
+        for (let i = 0; i < P.length; i++) {
+            for (let j = i + 1; j < P.length; j++) {
+                const A = P[i];
+                const B = P[j];
+                const da = A.r + r + gap;
+                const db = B.r + r + gap;
+                const dx = B.x - A.x;
+                const dy = B.y - A.y;
+                const d = Math.hypot(dx, dy);
+                if (d > da + db || d < Math.abs(da - db) || d === 0) continue;
+                const a = (da * da - db * db + d * d) / (2 * d);
+                const h = Math.sqrt(Math.max(0, da * da - a * a));
+                const mx = A.x + (a * dx) / d;
+                const my = A.y + (a * dy) / d;
+                consider(mx + (h * dy) / d, my - (h * dx) / d);
+                consider(mx - (h * dy) / d, my + (h * dx) / d);
+            }
+        }
+        P.push({ x: best.x, y: best.y, r });
     }
+    return P;
 }
 
-// ─── The sky ────────────────────────────────────────────────────────────
+let mosaic = null;
 
-let sky = null;
+function startMosaic({ since = 0 } = {}) {
+    const box = document.querySelector('[data-bubbles]');
+    const raw = document.querySelector('[data-mosaic-data]');
+    if (!box || !raw) return;
+    const data = JSON.parse(raw.textContent);
+    const pill = document.querySelector('[data-whisper]');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = since || data.start;
+    const queue = data.items.filter((it) => data.start + it[0] * 1000 > from);
+    const per = data.topics.map(() => 0);
+    for (const it of queue) if (it[1] >= 0) per[it[1]]++;
+    const T = data.topics.map((t, i) => {
+        const el = box.querySelector(`[data-id="${CSS.escape(t.id)}"]`);
+        // Before the replay a bubble has the size it had then; it grows with
+        // every item to the size it has now.
+        const h0 = since ? t.h1 : t.h0;
+        return { ...t, el, h0, got: 0, w: calm || !per[i] ? t.h1 : h0 };
+    });
 
-async function startSky(opts) {
-    const root = document.querySelector('[data-sky]');
-    if (!root?.querySelector('[data-sky-data]')) return;
-    // The same version as this file, so a new release never mixes old and new.
-    const url = new URL(`./sky.js${new URL(import.meta.url).search}`, import.meta.url);
-    try {
-        const { initSky } = await import(url.href);
-        sky = initSky(root, opts);
-    } catch {
-        // No sky: the wire and the ranking below say the same in words.
+    // The title always fits its bubble whole: the biggest size at which it
+    // fits in the square inside the circle, found on a hidden copy.
+    const probe = document.createElement('div');
+    probe.className = 'b-probe';
+    probe.setAttribute('aria-hidden', 'true');
+    box.append(probe);
+    function fit(t, r) {
+        const title = t.el.querySelector('.b-title');
+        if (!title) return;
+        const width = r * 1.5;
+        const height = r * 1.32;
+        probe.style.width = `${width}px`;
+        probe.textContent = title.textContent;
+        let lo = 8;
+        let hi = Math.min(64, r * 0.5);
+        for (let k = 0; k < 9; k++) {
+            const mid = (lo + hi) / 2;
+            probe.style.fontSize = `${mid}px`;
+            if (probe.scrollHeight <= height && probe.scrollWidth <= width + 0.5) lo = mid;
+            else hi = mid;
+        }
+        t.el.style.setProperty('--fs', `${lo.toFixed(1)}px`);
+        t.el.style.setProperty('--tw', `${width.toFixed(0)}px`);
     }
-}
 
-// The day replays for a reader who comes from elsewhere, not for one coming
-// back from a story on this site: nothing is stored to know it.
-const fromHere = (() => {
-    try {
-        return new URL(document.referrer).host === location.host;
-    } catch {
-        return false;
+    // ─── Physics ──────────────────────────────────────────────────────
+    // Each orb has a place, a speed and a size it grows toward. The middle
+    // pulls every orb, the big ones harder, so a topic that grows works its
+    // way to the centre; orbs that touch push each other apart (the heavier
+    // moves less) and bounce a little; the frame's edges hold them in. Once
+    // everything has settled the orbs stand still, and move again only when
+    // a topic's size changes.
+    let W = 0;
+    let H = 0;
+    let scale = 1;
+    // On a phone, the ten most talked about: more would leave the small ones
+    // too small to read. The rest stay in the list for those who scroll.
+    const narrow = box.clientWidth < 700;
+    const live = T.filter((t) => t.el).slice(0, narrow ? 10 : T.length);
+    for (const t of T) if (t.el && !live.includes(t)) t.el.classList.add('spare');
+
+    // The size every bubble should have: areas as heat, filling about half
+    // the frame, so there is room to move.
+    function targets() {
+        W = box.clientWidth;
+        H = box.clientHeight;
+        if (!W || !H) return;
+        const sum = live.reduce((a, t) => a + Math.max(t.w, 0.15), 0) || 1;
+        scale = Math.sqrt(((W < 700 ? 0.56 : 0.5) * W * H) / (Math.PI * sum));
+        for (const t of live) {
+            const rT = Math.sqrt(Math.max(t.w, 0.15)) * scale;
+            // A new size on the element (and a new fit of the title) only
+            // when it changed by more than a little; the drawing scales.
+            if (!t.rT || Math.abs(rT - t.rT) / t.rT > 0.03) {
+                t.rT = rT;
+                t.el.style.width = t.el.style.height = `${(2 * rT).toFixed(1)}px`;
+                fit(t, rT);
+            }
+            t.goal = rT;
+        }
     }
-})();
 
-// ─── A dot that follows the timeline ────────────────────────────────────
+    // Where they start: packed, the biggest in the middle.
+    function place() {
+        targets();
+        if (!W || !H) return;
+        const list = [...live].sort((a, b) => b.w - a.w || a.id.localeCompare(b.id));
+        const P = pack(
+            list.map((t) => t.goal),
+            W,
+            H,
+            4,
+        );
+        const minX = Math.min(...P.map((p) => p.x - p.r));
+        const maxX = Math.max(...P.map((p) => p.x + p.r));
+        const minY = Math.min(...P.map((p) => p.y - p.r));
+        const maxY = Math.max(...P.map((p) => p.y + p.r));
+        const k = Math.min(1, (W - 20) / (maxX - minX), (H - 20) / (maxY - minY));
+        list.forEach((t, i) => {
+            t.x = W / 2 + (P[i].x - (minX + maxX) / 2) * k;
+            t.y = H / 2 + (P[i].y - (minY + maxY) / 2) * k;
+            t.vx = 0;
+            t.vy = 0;
+            t.r = t.goal * k;
+        });
+        // Settle before the first frame, so the page opens at rest.
+        for (let n = 0; n < 300; n++) stepPhysics(16.7);
+    }
 
-const fmtStep = new Intl.DateTimeFormat('bg-BG', {
-    timeZone: 'Europe/Sofia',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-});
+    function stepPhysics(dt) {
+        const f = Math.min(2.5, dt / 16.7);
+        const cx = W / 2;
+        const cy = H / 2;
+        const rMax = Math.max(...live.map((t) => t.goal));
+        for (const t of live) {
+            // Grow (or shrink) toward the size it should have, softly.
+            t.r += (t.goal - t.r) * Math.min(1, 0.06 * f);
+            // The pull of the middle: stronger for the bigger.
+            const pull = 0.0011 * (0.25 + (t.goal / rMax) ** 2);
+            t.vx += (cx - t.x) * pull * f;
+            t.vy += (cy - t.y) * pull * f * (W / H);
+        }
+        // Touching bubbles push apart and bounce.
+        for (let pass = 0; pass < 3; pass++) {
+            for (let i = 0; i < live.length; i++) {
+                const a = live[i];
+                for (let j = i + 1; j < live.length; j++) {
+                    const b = live[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const d = Math.hypot(dx, dy) || 0.01;
+                    const min = a.r + b.r + 5;
+                    if (d >= min) continue;
+                    const nx = dx / d;
+                    const ny = dy / d;
+                    const ma = a.r * a.r;
+                    const mb = b.r * b.r;
+                    const over = min - d;
+                    a.x -= nx * over * (mb / (ma + mb));
+                    a.y -= ny * over * (mb / (ma + mb));
+                    b.x += nx * over * (ma / (ma + mb));
+                    b.y += ny * over * (ma / (ma + mb));
+                    // The bump: they trade some speed along the line between them.
+                    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                    if (rel < 0) {
+                        const imp = (-(1 + 0.35) * rel) / (1 / ma + 1 / mb);
+                        a.vx -= (imp / ma) * nx;
+                        a.vy -= (imp / ma) * ny;
+                        b.vx += (imp / mb) * nx;
+                        b.vy += (imp / mb) * ny;
+                    }
+                }
+            }
+        }
+        for (const t of live) {
+            t.vx *= 0.92 ** f;
+            t.vy *= 0.92 ** f;
+            t.x += t.vx * f;
+            t.y += t.vy * f;
+            // The frame holds them: a soft bounce off its edges.
+            const m = 6;
+            if (t.x - t.r < m) {
+                t.x = m + t.r;
+                t.vx = Math.abs(t.vx) * 0.4;
+            }
+            if (t.x + t.r > W - m) {
+                t.x = W - m - t.r;
+                t.vx = -Math.abs(t.vx) * 0.4;
+            }
+            if (t.y - t.r < m) {
+                t.y = m + t.r;
+                t.vy = Math.abs(t.vy) * 0.4;
+            }
+            if (t.y + t.r > H - m) {
+                t.y = H - m - t.r;
+                t.vy = -Math.abs(t.vy) * 0.4;
+            }
+        }
+    }
 
-let scopeIo = null;
-function timelineScope() {
-    scopeIo?.disconnect();
-    const el = document.querySelector('[data-tl-scope]');
-    if (!el) return;
-    const start = Number(el.dataset.start);
-    const end = Number(el.dataset.end);
-    const temps = el.dataset.temps.split(',').map(Number);
-    const mark = el.querySelector('[data-tl-mark]');
-    const label = el.querySelector('[data-tl-label]');
-    const steps = [...document.querySelectorAll('.tl-step')].filter((li) => li.querySelector('time[datetime]'));
-    const atOf = (li) => Date.parse(li.querySelector('time[datetime]').dateTime);
-    const place = (at) => {
-        const f = Math.max(0, Math.min(1, (at - start) / (end - start)));
-        const k = Math.round(f * (temps.length - 1));
-        mark.style.left = `${(f * 100).toFixed(2)}%`;
-        mark.style.top = `${100 - temps[k]}%`;
-        label.textContent = fmtStep.format(at);
-        el.classList.add('on');
-        // The fuse burns up to the step in view.
-        for (const li of steps) li.classList.toggle('lit', atOf(li) <= at);
+    function draw() {
+        for (const t of live) {
+            const k = t.r / t.rT;
+            t.el.style.transform = `translate(${(t.x - t.rT).toFixed(1)}px, ${(t.y - t.rT).toFixed(1)}px) scale(${k.toFixed(4)})`;
+        }
+    }
+
+    let raf = 0;
+    let last = 0;
+    let visible = true;
+    function frame(time) {
+        raf = 0;
+        const dt = last ? Math.min(64, time - last) : 16.7;
+        last = time;
+        stepPhysics(dt);
+        draw();
+        // At rest once nothing moves and every orb has its size: the loop
+        // stops until a size changes again.
+        const moving = live.some((t) => Math.abs(t.vx) + Math.abs(t.vy) > 0.03 || Math.abs(t.goal - t.r) > 0.3);
+        if (moving && visible && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+    const run = () => {
+        if (!raf && visible && !document.hidden && !calm) {
+            last = 0;
+            raf = requestAnimationFrame(frame);
+        }
     };
-    scopeIo = new IntersectionObserver(
-        (entries) => {
-            const seen = entries.filter((e) => e.isIntersecting).map((e) => e.target);
-            if (seen.length) place(atOf(seen.at(-1)));
+    function layout() {
+        targets();
+        if (calm) {
+            // Without motion: settle at once, then stand still.
+            for (let n = 0; n < 240; n++) stepPhysics(16.7);
+            draw();
+        } else run();
+    }
+
+    function say(it) {
+        if (!pill) return;
+        const [icon, name] = data.outlets[it[2]];
+        const t = T[it[1]];
+        const about = it[1] >= 0 ? (t?.el?.querySelector('.b-title')?.textContent ?? '') : (data.others?.[it[3]] ?? '');
+        pill.textContent = '';
+        if (icon) {
+            const img = document.createElement('img');
+            img.src = `/icons/${icon}.png`;
+            img.alt = '';
+            pill.append(img);
+        }
+        const b = document.createElement('b');
+        b.textContent = name;
+        const span = document.createElement('span');
+        span.textContent = ` → ${about}`;
+        const time = document.createElement('time');
+        time.textContent = fmtHM.format(data.start + it[0] * 1000);
+        pill.append(b, span, time);
+        pill.hidden = false;
+        pill.classList.remove('off');
+    }
+
+    // A new item rises from the bottom of the frame as its outlet's icon and
+    // flies into its topic's bubble, which then grows; an item of a topic
+    // with no bubble rises through the sky and is gone.
+    function fly(it, done) {
+        const [icon] = data.outlets[it[2]];
+        const dot = document.createElement('span');
+        dot.className = 'flyer';
+        dot.setAttribute('aria-hidden', 'true');
+        if (icon) dot.style.backgroundImage = `url(/icons/${icon}.png)`;
+        const x0 = W * (0.15 + Math.random() * 0.7);
+        dot.style.left = `${x0}px`;
+        dot.style.top = `${H}px`;
+        box.append(dot);
+        const t = it[1] >= 0 ? T[it[1]] : null;
+        let frames;
+        let duration;
+        if (t?.el && t.x !== undefined) {
+            // Toward where its bubble is now (it keeps drifting a little).
+            const tx = t.x - x0;
+            const ty = t.y - H;
+            frames = [
+                { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+                { transform: 'translate(-50%, -30px) scale(1)', opacity: 1, offset: 0.15 },
+                {
+                    transform: `translate(calc(-50% + ${tx * 0.35}px), ${ty * 0.55}px) scale(1)`,
+                    opacity: 1,
+                    offset: 0.55,
+                },
+                { transform: `translate(calc(-50% + ${tx}px), ${ty}px) scale(0.3)`, opacity: 0.2 },
+            ];
+            duration = 1300;
+        } else {
+            const drift = (Math.random() - 0.5) * 160;
+            frames = [
+                { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+                { transform: 'translate(-50%, -40px) scale(1)', opacity: 1, offset: 0.12 },
+                { transform: `translate(calc(-50% + ${drift}px), ${-H - 40}px) scale(0.85)`, opacity: 0 },
+            ];
+            duration = 3200;
+        }
+        const anim = dot.animate(frames, { duration, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'forwards' });
+        anim.onfinish = () => {
+            dot.remove();
+            done?.();
+        };
+    }
+
+    function arrive(it) {
+        say(it);
+        if (it[1] < 0) {
+            fly(it);
+            return;
+        }
+        const t = T[it[1]];
+        if (!t.el || !live.includes(t)) {
+            fly([it[0], -1, it[2]]);
+            return;
+        }
+        fly(it, () => {
+            t.got++;
+            t.w = t.h0 + (t.h1 - t.h0) * (t.got / per[it[1]]);
+            t.el.classList.remove('hit');
+            void t.el.offsetWidth;
+            t.el.classList.add('hit');
+            layout();
+        });
+    }
+
+    box.classList.add('on');
+    place();
+    layout();
+    // A new frame size: the sizes follow, the places are kept in proportion.
+    let lastW = W;
+    let lastH = H;
+    const ro = new ResizeObserver(() => {
+        const ow = lastW;
+        const oh = lastH;
+        targets();
+        if (ow && oh && (W !== ow || H !== oh)) {
+            for (const t of live) {
+                t.x *= W / ow;
+                t.y *= H / oh;
+            }
+        }
+        lastW = W;
+        lastH = H;
+        layout();
+    });
+    ro.observe(box);
+    const io = new IntersectionObserver(([e]) => {
+        visible = e.isIntersecting;
+        run();
+    });
+    io.observe(box);
+    const onShow = () => run();
+    document.addEventListener('visibilitychange', onShow);
+    let k = 0;
+    let timer = 0;
+    const step = () => {
+        if (k >= queue.length) {
+            for (const t of T) t.w = t.h1;
+            layout();
+            timer = setTimeout(() => pill?.classList.add('off'), 2500);
+            return;
+        }
+        arrive(queue[k++]);
+        timer = setTimeout(step, PLAY_MS);
+    };
+    if (!calm && queue.length) timer = setTimeout(step, 700);
+
+    mosaic = {
+        now: data.now,
+        playing: () => k < queue.length,
+        destroy() {
+            clearTimeout(timer);
+            cancelAnimationFrame(raf);
+            ro.disconnect();
+            io.disconnect();
+            document.removeEventListener('visibilitychange', onShow);
+            probe.remove();
         },
-        { rootMargin: '-45% 0px -50% 0px' },
-    );
-    for (const li of steps) scopeIo.observe(li);
+    };
 }
 
 async function swapIn() {
     const scroll = scrollY;
-    const before = newestInFlow();
-    const since = sky?.now ?? 0;
+    const since = mosaic?.now ?? 0;
     const res = await fetch(location.pathname, { cache: 'no-store' });
     // The page is gone or the network failed: keep what the reader is
     // reading rather than throw them onto an error page.
@@ -242,8 +588,8 @@ async function swapIn() {
         location.reload();
         return;
     }
-    sky?.destroy();
-    sky = null;
+    mosaic?.destroy();
+    mosaic = null;
     document.querySelector('main').replaceWith(main);
     document.querySelector('.fresh-bar')?.remove();
     // A story page's own data (heat, level) lives on <body>.
@@ -254,8 +600,7 @@ async function swapIn() {
     document.body.dataset.version = doc.body.dataset.version;
     document.title = doc.title;
     decorate();
-    startSky({ since });
-    markArrivals(before);
+    startMosaic({ since });
     scrollTo({ top: scroll });
     toast('Ето най-новото');
 }
@@ -270,7 +615,7 @@ async function checkForUpdate() {
         if (!updatedAt || String(updatedAt) === version()) return;
         // Nothing to lose at the top of the page: just swap it in, unless a
         // video is playing or the reader has opened something.
-        const busy = document.querySelector('main iframe, main details[open], .sky.is-playing');
+        const busy = document.querySelector('main iframe, main details[open]') || mosaic?.playing();
         if (scrollY < 120 && !busy) {
             await swapIn();
             return;
@@ -313,7 +658,6 @@ document.addEventListener('keydown', (e) => {
 
 function decorate() {
     tick();
-    timelineScope();
     sinceSwitch();
     const counts = markSince();
     sinceBar(counts);
@@ -352,7 +696,7 @@ document.addEventListener('click', (e) => {
 });
 
 decorate();
-startSky({ replay: !fromHere });
+startMosaic();
 setInterval(tick, MINUTE);
 
 // The offline copy is gone: undo the worker and caches of earlier visits.

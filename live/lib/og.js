@@ -1,6 +1,7 @@
 // Pictures for shared links and app icons, made at build time with Satori and
-// resvg. A shared story shows its headline, how hot it is and how many outlets
-// carry it; the front page shows what is hottest right now. A failure here
+// resvg, in the site's look: glass on sky, one red for what is live. A
+// shared story shows its headline; the front page shows the three topics
+// talked about most, each as big as it is talked about. A failure here
 // never fails an update: the page keeps the site's default picture.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,13 +16,13 @@ const H = 630;
 const AI_LABEL = 'Написано от изкуствен интелект';
 
 const C = {
-    bg: '#0b0d12',
-    text: '#f3f4f7',
-    muted: '#9aa3b2',
-    hot: '#ff4d3d',
-    warm: '#ffa53a',
-    cool: '#7b8494',
-    line: '#262b36',
+    bg: '#a9d6f7',
+    sky: 'linear-gradient(180deg, #6cb8f0 0%, #9fd2f7 45%, #e3f2fc 100%)',
+    glass: 'rgba(255, 255, 255, 0.55)',
+    text: '#0e1a2b',
+    muted: '#2e3d52',
+    hot: '#e0301e',
+    line: '#dcd8cf',
 };
 
 let ready = null;
@@ -61,18 +62,12 @@ const page = {
 const el = (type, style, children = '') => ({ type, props: { style: { display: 'flex', ...style }, children } });
 const FONT = 'U, UL';
 
-const levelColor = (level) => C[level] ?? C.cool;
-
-function brand() {
-    return el(
-        'div',
-        { alignItems: 'center', gap: 14, fontFamily: FONT, fontWeight: 700, fontSize: 28, color: C.text },
-        [
-            el('div', { width: 18, height: 18, borderRadius: 9, background: C.hot }),
-            el('div', { color: C.hot, letterSpacing: 2 }, 'НА ЖИВО'),
-            el('div', { color: C.muted, fontWeight: 400 }, 'live.gazette.bg'),
-        ],
-    );
+function brand(ink = C.text, live = C.hot) {
+    return el('div', { alignItems: 'center', gap: 14, fontFamily: FONT, fontWeight: 700, fontSize: 28, color: ink }, [
+        el('div', { width: 18, height: 18, borderRadius: 9, background: live }),
+        el('div', { color: live, letterSpacing: 2, whiteSpace: 'nowrap' }, 'НА ЖИВО'),
+        el('div', { fontWeight: 400, opacity: 0.75 }, 'live.gazette.bg'),
+    ]);
 }
 
 async function render(tree) {
@@ -93,7 +88,7 @@ export function titleSize(text) {
 // temperature, level or counts), so the picture a shared link shows stays
 // true, and the same picture is made on every update.
 export async function storyImage({ title }) {
-    const color = C.hot;
+    const fg = C.text;
     return render(
         el(
             'div',
@@ -102,69 +97,82 @@ export async function storyImage({ title }) {
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 background: C.bg,
-                backgroundImage: `radial-gradient(circle at 100% 0%, ${color}55 0%, ${C.bg} 55%)`,
+                backgroundImage: C.sky,
                 fontFamily: FONT,
-                color: C.text,
+                color: fg,
             },
             [
                 el('div', { justifyContent: 'space-between', alignItems: 'center' }, [
-                    brand(),
-                    el('div', { fontSize: 24, color: C.muted }, AI_LABEL),
+                    brand(fg),
+                    el('div', { fontSize: 22, opacity: 0.8 }, AI_LABEL),
                 ]),
                 el(
                     'div',
-                    { fontSize: titleSize(title), fontWeight: 700, lineHeight: 1.18, letterSpacing: -1, lineClamp: 4 },
+                    { fontSize: titleSize(title), fontWeight: 700, lineHeight: 1.12, letterSpacing: -1, lineClamp: 4 },
                     title,
                 ),
-                el('div', { gap: 34, fontSize: 26, color: C.muted, borderTop: `2px solid ${C.line}`, paddingTop: 24 }, [
-                    el('div', { color: C.text }, 'Какво се случва в България сега'),
+                el('div', { fontSize: 26, borderTop: `4px solid ${fg}`, paddingTop: 22 }, [
+                    el('div', {}, 'За какво говори България'),
                 ]),
             ],
         ),
     );
 }
 
-// The front page: what Bulgaria talks about most right now, each topic with
-// its ball of light.
+// The front page: a small mosaic of the three topics talked about most,
+// each tile as big as its share of the talk, in its own colour.
+function tileEl(t, size, style) {
+    return el(
+        'div',
+        {
+            flexDirection: 'column',
+            justifyContent: 'flex-end',
+            padding: 18,
+            borderRadius: 28,
+            background: C.glass,
+            border: '2px solid rgba(255, 255, 255, 0.8)',
+            color: C.text,
+            overflow: 'hidden',
+            ...style,
+        },
+        [el('div', { fontSize: size, fontWeight: 700, lineHeight: 1.08, letterSpacing: -1, lineClamp: 4 }, t.title)],
+    );
+}
+
 export async function homeImage(top) {
+    const t = top.slice(0, 3);
+    const w = t.map((x) => Math.max(0.05, x.heat ?? 1));
+    const GAP = 8;
+    const tiles = [];
+    if (t[0]) tiles.push(tileEl(t[0], 44, { flex: Math.max(w[0], (w[1] ?? 0) + (w[2] ?? 0)) }));
+    if (t[1])
+        tiles.push(
+            el(
+                'div',
+                { flex: (w[1] ?? 0) + (w[2] ?? 0), flexDirection: 'column', gap: GAP },
+                t.slice(1).map((x, i) => tileEl(x, 28, { flex: w[i + 1] })),
+            ),
+        );
     return render(
         el(
             'div',
             {
-                ...page,
+                width: W - 2 * 40,
+                height: H - 2 * 34,
+                padding: '34px 40px',
                 flexDirection: 'column',
+                gap: 18,
                 background: C.bg,
-                backgroundImage: `radial-gradient(circle at 100% 0%, ${C.hot}44 0%, ${C.bg} 55%)`,
+                backgroundImage: C.sky,
                 fontFamily: FONT,
                 color: C.text,
-                gap: 30,
             },
             [
                 el('div', { justifyContent: 'space-between', alignItems: 'center' }, [
                     brand(),
-                    el('div', { fontSize: 24, color: C.muted }, AI_LABEL),
+                    el('div', { fontSize: 22, color: C.muted }, AI_LABEL),
                 ]),
-                el(
-                    'div',
-                    { fontSize: 47, fontWeight: 700, lineHeight: 1.1, letterSpacing: -1 },
-                    'За какво говори България',
-                ),
-                el(
-                    'div',
-                    { flexDirection: 'column', gap: 16 },
-                    top.slice(0, 3).map((t) =>
-                        el('div', { alignItems: 'center', gap: 18, fontSize: 25, color: C.text }, [
-                            el('div', {
-                                width: 30,
-                                height: 30,
-                                borderRadius: 15,
-                                background: t.color ?? levelColor(t.level),
-                                boxShadow: `0 0 22px ${t.color ?? levelColor(t.level)}`,
-                            }),
-                            el('div', { flex: 1, lineClamp: 1, fontWeight: 400 }, t.title),
-                        ]),
-                    ),
-                ),
+                el('div', { flex: 1, gap: GAP }, tiles),
             ],
         ),
     );
@@ -174,6 +182,6 @@ export async function homeImage(top) {
 export async function iconPng(size, { maskable = false } = {}) {
     await init();
     const r = maskable ? size * 0.22 : size * 0.3;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${maskable ? 0 : size * 0.22}" fill="${C.bg}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r * 1.6}" fill="${C.hot}" opacity=".22"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="${C.hot}"/></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${maskable ? 0 : size * 0.22}" fill="${C.bg}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r * 1.6}" fill="${C.hot}" opacity=".16"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="${C.hot}"/></svg>`;
     return Buffer.from(new Resvg(svg).render().asPng());
 }
