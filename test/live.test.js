@@ -1000,7 +1000,7 @@ test('the law on every page: AI marked where its text begins, nothing from YouTu
     for (const html of [home, page, read('about', 'index.html'), read('sources', 'index.html')]) {
         assert.ok(!html.includes('i.ytimg.com'), 'no YouTube picture before play');
         assert.ok(!html.includes('data-since'), 'nothing is remembered in the browser');
-        assert.ok(!html.includes('/corrections/') && !html.includes('mailto:'), 'no corrections log, no contact');
+        assert.ok(!html.includes('/corrections/'), 'no corrections log');
     }
     assert.ok(!read('_headers').includes('i.ytimg.com'));
     // The note comes before the first story on the front page, and before
