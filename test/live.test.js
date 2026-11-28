@@ -931,7 +931,7 @@ test('the build writes an RSS feed, story titles as headings, and a service work
     assert.match(rss, /<link>https:\/\/live\.gazette\.bg\/s\/rss12345\/<\/link>/);
     assert.ok(rss.includes('Заглавие &lt;с&gt; „кавички“'), 'titles are escaped');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /<h2 class="t-title">/);
+    assert.match(home, /<h2 class="tile-title">/);
     assert.match(home, /application\/rss\+xml/);
     const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
     const v = home.match(/style\.css\?v=(\w+)/)[1];
@@ -1045,7 +1045,7 @@ test('election silence hides calls to vote from anyone, not the news that a vote
     );
 });
 
-test('the bigger the headline, the more it is talked about', async () => {
+test('the mosaic: the most talked about first, with what it needs to play the last hour', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
     const loud = story(
         ['bta', 'euronews', 'bnr', 'mediapool', 'sega', 'clubz', 'fakti', '24chasa', 'bnt', 'dnevnik'].map((o, i) =>
@@ -1053,16 +1053,30 @@ test('the bigger the headline, the more it is talked about', async () => {
         ),
         { id: 'loud1234', title: 'Голяма тема' },
     );
-    const quiet = story([item('q1', 'bta', 0.5), item('q2', 'euronews', 0.5), item('q3', 'bnr', 0.5)], {
+    const quiet = story([item('q1', 'bta', 2), item('q2', 'euronews', 2), item('q3', 'bnr', 2)], {
         id: 'quiet123',
         title: 'Малка тема',
     });
     await buildSite({ updatedAt: NOW, stories: [quiet, loud], sources: {} }, { now: NOW, outDir: out, images: false });
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    const size = (id) => Number(home.match(new RegExp(`--s:([\\d.]+)" data-story="${id}"`))[1]);
-    assert.equal(size('loud1234'), 1, 'the most talked about is full size');
-    assert.ok(size('quiet123') < 0.5, 'a quieter one is clearly smaller');
     assert.ok(home.indexOf('Голяма тема') < home.indexOf('Малка тема'), 'the loudest comes first');
+    const data = JSON.parse(home.match(/<script type="application\/json" data-mosaic-data>(.*?)<\/script>/s)[1]);
+    assert.deepEqual(
+        data.topics.map((t) => t.id),
+        ['loud1234', 'quiet123'],
+    );
+    assert.ok(data.topics[0].h1 > data.topics[1].h1);
+    // The last hour's items, each with its topic and outlet; none older.
+    assert.equal(data.items.length, 10);
+    for (const [sec, t, o] of data.items) {
+        assert.ok(sec > 0 && sec <= 3600);
+        assert.equal(t, 0);
+        assert.ok(data.outlets[o][1]);
+    }
+    // Each topic has its own colour, on its tile and on its page.
+    const colour = home.match(/<li class="tile" style="--c:(#[0-9a-f]{6})[^"]*" data-id="loud1234"/)[1];
+    const page = fs.readFileSync(path.join(out, 's', 'loud1234', 'index.html'), 'utf8');
+    assert.ok(page.includes(`--c:${colour}`));
     fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -1082,7 +1096,7 @@ test('a story page: how much it is talked about, the videos, then the timeline f
     const s = story(items, { id: 'grow1234', title: 'Тема', summary: 'Обобщение', timeline });
     await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
     const page = fs.readFileSync(path.join(out, 's', 'grow1234', 'index.html'), 'utf8');
-    assert.match(page, /медии пишат<\/b> за това/);
+    assert.match(page, /<b>\d+<\/b><span>медии пишат<\/span>/);
     assert.ok(!/\d°/.test(page.replace(/<[^>]+>/g, ' ')), 'no degrees anywhere');
     // Videos come before the timeline, in the page and in the chips at the top.
     assert.ok(page.indexOf('id="videos"') < page.indexOf('id="timeline"'));
@@ -1096,9 +1110,9 @@ test('a story page: how much it is talked about, the videos, then the timeline f
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /class="tlist feed"/);
+    assert.match(home, /class="mosaic feed"/);
     assert.match(home, /Откъде идва всичко това/);
-    assert.match(home, /За последните 24 часа: 9 публикации от 9 източника\./);
+    assert.match(home, /За последните 24 часа 9 източника публикуваха 9 материала\./);
     fs.rmSync(out, { recursive: true, force: true });
 });
 

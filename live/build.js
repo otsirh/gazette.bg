@@ -16,9 +16,9 @@ import { isWebUrl } from './lib/feeds.js';
 import { homeImage, iconPng, storyImage } from './lib/og.js';
 import { placeOf } from './lib/places.js';
 import { inElectionSilence, isPollStory, loadPolicy, POLL, silenceFilter } from './lib/policy.js';
-import { dayStats, outletCounts } from './lib/pulse.js';
+import { outletCounts } from './lib/pulse.js';
 import { publicState } from './lib/seal.js';
-import { lastAt, rankStories, scoreStories } from './lib/stories.js';
+import { heatAt, lastAt, newsClock, rankStories, scoreStories } from './lib/stories.js';
 import { outletOf, SOURCE_BY_ID, SOURCES, tierOf } from './sources.js';
 
 const require = createRequire(import.meta.url);
@@ -36,7 +36,7 @@ const CONTACT = /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(process.env.LIVE_CONT
 const HOUR = 3600 * 1000;
 
 // Bumped by hand when style.css or live.js change, so browsers fetch them anew.
-const ASSET_VERSION = '44';
+const ASSET_VERSION = '45';
 
 const shortHash = (t) => createHash('sha1').update(String(t)).digest('base64url').slice(0, 8);
 
@@ -296,10 +296,13 @@ function footer() {
 
 // ─── Front page ─────────────────────────────────────────────────────────
 //
-// One idea, nothing else: the bigger a headline, the more Bulgaria talks
-// about it right now. The page is the list of topics, each set in a size
-// that follows how much it is talked about, with the icons of the outlets
-// writing about it and how many items came in over the last hour.
+// The mosaic: the screen is shared between the topics by how much Bulgaria
+// talks about each right now, so the biggest tile is the biggest story. Every
+// tile carries the icons of the outlets writing about it. On the page the
+// last hour plays again: each new item pops its outlet's icon into its tile,
+// and the tile grows and pushes the others (live.js lays the tiles out);
+// after that, what comes in arrives on its own. Without JavaScript the tiles
+// are a plain list in the same order.
 
 // data-step: when the story last gained a step in its timeline, a real new
 // development; a new article retelling what is known does not count.
@@ -311,7 +314,6 @@ function cardData(r) {
 
 const isMain = (r) => r.trust.outlets >= 2 || r.trust.firstHand;
 const lastHourOf = (story, now) => story.items.filter((i) => i.at <= now && now - i.at < HOUR).length;
-const FRESH = 15 * 60 * 1000;
 
 // The outlets writing about a story, the newest first, one item each.
 function newestOutlets(story, now, max) {
@@ -327,35 +329,93 @@ function newestOutlets(story, now, max) {
     return out;
 }
 
-// A topic as a line of type. --s (0–1) sets the size: its heat against the
-// hottest, a little flattened (power 0.8), so a topic half as talked about is
-// clearly smaller, and the twentieth is small but still readable.
-function topicLine(r, now, top, { icons = 8, h = 'h2' } = {}) {
+// Each topic has its own colour, the same on its tile and on its page. It
+// comes from the story's id, so it stays the same from one update to the
+// next; a colour a bigger topic already has goes to the next free one, so
+// no two of the first dozen look alike. [background, text]
+export const TILE_COLOURS = [
+    ['#f0532f', '#ffffff'],
+    ['#2f6bff', '#ffffff'],
+    ['#ffb547', '#1d1300'],
+    ['#0e8f6a', '#ffffff'],
+    ['#6d4aff', '#ffffff'],
+    ['#ff8fc0', '#2a0016'],
+    ['#1f1f22', '#ffffff'],
+    ['#ffd84d', '#1d1700'],
+    ['#38c2ff', '#00202e'],
+    ['#ff8a4c', '#1f0a00'],
+    ['#9be15d', '#112100'],
+    ['#c9c3ff', '#160d3f'],
+];
+const idHash = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+export function colourMap(ranked) {
+    const used = new Set();
+    const out = new Map();
+    for (const r of ranked) {
+        let k = idHash(r.story.id) % TILE_COLOURS.length;
+        for (let n = 0; n < TILE_COLOURS.length && used.has(k); n++) k = (k + 1) % TILE_COLOURS.length;
+        if (used.size < TILE_COLOURS.length) used.add(k);
+        out.set(r.story.id, TILE_COLOURS[k]);
+    }
+    return out;
+}
+let COLOURS = new Map();
+const colourOf = (id) => COLOURS.get(id) ?? TILE_COLOURS[idHash(id) % TILE_COLOURS.length];
+const colourVars = (id) => `--c:${colourOf(id)[0]};--fg:${colourOf(id)[1]}`;
+
+function tile(r, now, { h = 'h2', icons = 8 } = {}) {
     const s = r.story;
-    const scale = (Math.max(0, r.heat) / top) ** 0.8;
-    const last = lastAt(s);
     const lastHour = lastHourOf(s, now);
     const outlets = newestOutlets(s, now, icons);
-    const more = r.trust.outlets - outlets.length;
-    const meta = [
-        `<b>${plural(r.trust.outlets, 'медия', 'медии')}</b>`,
-        lastHour ? `<span class="t-hour">+${lastHour} за последния час</span>` : '',
-    ]
-        .filter(Boolean)
-        .join('<span class="t-sep"> · </span>');
-    return `<li class="t${now - last < FRESH ? ' is-fresh' : ''}" style="--s:${scale.toFixed(3)}" ${cardData(r)}>
-    <a class="t-link" href="/s/${esc(s.id)}/">
-        <${h} class="t-title">${esc(s.title)}</${h}>
-        <span class="t-meta"><span class="t-when"><i class="t-dot" aria-hidden="true"></i><span class="ago">${timeEl(last, now, true)}</span></span>${meta}<span class="t-src" role="img" aria-label="${esc(`Пишат: ${outlets.map((i) => displayName(i.source)).join(', ')}`)}">${outlets.map((i) => srcMark(i.source)).join('')}${more > 0 ? `<span class="t-more">+${more}</span>` : ''}</span></span>
+    return `<li class="tile" style="${colourVars(s.id)}" data-id="${esc(s.id)}" ${cardData(r)}>
+    <a href="/s/${esc(s.id)}/">
+        <span class="tile-n"><b>${plural(r.trust.outlets, 'медия', 'медии')}</b><span class="tile-hour"${lastHour ? '' : ' hidden'}>+<span class="v">${lastHour}</span> за час</span><span class="ago"></span></span>
+        <${h} class="tile-title">${esc(s.title)}</${h}>
+        <span class="tile-icons" aria-hidden="true">${outlets.map((i) => srcMark(i.source)).join('')}</span>
+        <span class="tile-plus" aria-hidden="true">+1</span>
     </a>
 </li>`;
+}
+
+// What the page needs to play the last hour: each topic's heat an hour ago
+// and now, and every item since, as [seconds after the start, topic, outlet].
+function mosaicData(shown, now, clock) {
+    const start = now - HOUR;
+    const outlets = [];
+    const index = new Map();
+    const outletIndex = (sourceId) => {
+        const o = outletOf(sourceId);
+        if (!index.has(o)) {
+            index.set(o, outlets.length);
+            outlets.push([ICONS_FOUND.has(o) ? o : '', displayName(sourceId)]);
+        }
+        return index.get(o);
+    };
+    const items = [];
+    shown.forEach((r, t) => {
+        for (const i of r.story.items) {
+            if (i.at > start && i.at <= now) items.push([Math.round((i.at - start) / 1000), t, outletIndex(i.source)]);
+        }
+    });
+    items.sort((a, b) => a[0] - b[0]);
+    return {
+        now,
+        start,
+        topics: shown.map((r) => ({
+            id: r.story.id,
+            h0: Number(heatAt(r.story, start, clock).toFixed(3)),
+            h1: Number(r.heat.toFixed(3)),
+        })),
+        items,
+        outlets,
+    };
 }
 
 const fmtToday = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
 const capFirst = (t) => String(t).replace(/^(\p{Ll})/u, (c) => c.toUpperCase());
 
-// Every outlet that published in the last day, the most active first: where
-// all of it comes from, in one block of icons.
+// Every outlet that published in the last day, the most active first.
 function originsBlock(stories, now) {
     const outlets = outletCounts(stories, now);
     if (!outlets.length) return '';
@@ -372,18 +432,17 @@ function originsBlock(stories, now) {
 </section>`;
 }
 
-const HOME_MAX = 24;
+const HOME_MAX = 14;
 
-function frontPage(state, ranked, now) {
+function frontPage(state, ranked, now, clock) {
     const main = ranked.filter(isMain);
     const shown = main.filter((r) => r.level.id !== 'cool').slice(0, HOME_MAX);
-    const top = Math.max(1e-6, shown[0]?.heat ?? 1);
-    const d = dayStats(state.stories, now);
+    const json = JSON.stringify(mosaicData(shown, now, clock)).replace(/</g, '\\u003c');
     return `${head({
         title: 'За какво говори България сега — live.gazette.bg',
         description: shown[0]
-            ? `Сега най-много се говори за: ${shown[0].story.title} (заглавие от изкуствен интелект). Всички теми, подредени по това колко се говори за тях.`
-            : 'Темите в България, подредени по това колко се говори за тях.',
+            ? `Сега най-много се говори за: ${shown[0].story.title} (заглавие от изкуствен интелект). Всички теми, по това колко се говори за тях.`
+            : 'Темите в България, по това колко се говори за тях.',
         canonical: `${SITE_ORIGIN}/`,
         image: `${SITE_ORIGIN}/og/home.png?v=${state.updatedAt}`,
         ld: {
@@ -392,10 +451,10 @@ function frontPage(state, ranked, now) {
             name: 'live.gazette.bg',
             url: `${SITE_ORIGIN}/`,
             inLanguage: 'bg',
-            description: 'За какво говори България сега: темите, подредени по това колко се говори за тях.',
+            description: 'За какво говори България сега: темите, по това колко се говори за тях.',
             mainEntity: {
                 '@type': 'ItemList',
-                itemListElement: shown.slice(0, 20).map((r, i) => ({
+                itemListElement: shown.map((r, i) => ({
                     '@type': 'ListItem',
                     position: i + 1,
                     url: `${SITE_ORIGIN}/s/${r.story.id}/`,
@@ -406,21 +465,22 @@ function frontPage(state, ranked, now) {
     })}
 <body class="home" data-version="${state.updatedAt}">
 ${topbar(state, now)}
-<main id="main" class="wrap">
-${state.silence ? '<p class="silence">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
-<header class="mast">
-    <p class="mast-kicker"><span class="live-dot" aria-hidden="true"></span>${esc(capFirst(fmtToday.format(now)))}</p>
+<main id="main">
+${state.silence ? '<p class="silence wrap">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
+<header class="mast wrap">
     <h1 class="mast-title">За какво говори България</h1>
-    <p class="mast-sub">Колкото по-голямо е заглавието, толкова повече медии пишат за него сега.${d.items ? ` За последните 24 часа: ${plural(d.items, 'публикация', 'публикации')} от ${plural(d.outlets, 'източник', 'източника')}.` : ''}</p>
-    <p class="ai-note">${AI_TAG}Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
+    <p class="mast-sub">Колкото по-голямо е квадратчето, толкова повече се говори. ${esc(capFirst(fmtToday.format(now)))}.</p>
+    <p class="ai-note">${AI_TAG}Темите и заглавията им са написани автоматично от изкуствен интелект, без човешка редакция; може да има грешки. <a href="/about/">Как работи</a></p>
 </header>
-<div class="since" data-since hidden></div>
+<div class="since wrap" data-since hidden></div>
 ${
     shown.length
-        ? `<ol class="tlist feed" id="topics" aria-label="Темите, най-обсъжданата първа">${shown.map((r) => topicLine(r, now, top)).join('')}</ol>`
-        : '<p class="empty">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>'
+        ? `<ol class="mosaic feed" id="topics" data-mosaic aria-label="Темите, най-обсъжданата първа">${shown.map((r) => tile(r, now)).join('')}</ol>
+<script type="application/json" data-mosaic-data>${json}</script>
+<p class="whisper" data-whisper aria-hidden="true" hidden></p>`
+        : '<p class="empty wrap">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>'
 }
-${originsBlock(state.stories, now)}
+<div class="wrap">${originsBlock(state.stories, now)}</div>
 </main>
 ${footer()}
 </body>
@@ -564,10 +624,9 @@ function moreBlock(r, ranked, now) {
     const shown = ranked.filter((o) => isMain(o) && o.level.id !== 'cool');
     const others = shown.filter((o) => o.story.id !== r.story.id).slice(0, 6);
     if (!others.length) return '';
-    const top = Math.max(1e-6, shown[0].heat);
     return `<section class="block more" aria-labelledby="more">
     <h2 id="more" class="block-title">За какво още се говори</h2>
-    <ol class="tlist tlist-small">${others.map((o) => topicLine(o, now, top, { icons: 5, h: 'h3' })).join('')}</ol>
+    <ol class="mini">${others.map((o) => tile(o, now, { h: 'h3', icons: 5 })).join('')}</ol>
 </section>`;
 }
 
@@ -607,25 +666,34 @@ function storyPage(state, r, ranked, now, { cold = false } = {}) {
         // A new headline is a new picture for the networks that cache them.
         image: cold ? image : `${image}?v=${shortHash(s.title)}`,
     })}
-<body class="story" data-version="${state.updatedAt}" ${cardData(r)}>
+<body class="story" style="${colourVars(s.id)}" data-version="${state.updatedAt}" ${cardData(r)}>
 ${topbar(state, now)}
-<main id="main" class="wrap narrow">
-<a class="back" href="/">← За какво говори България</a>
-${cold ? '<p class="cold-note">За тази тема вече почти не се пише и я няма на началната страница. Страницата остава, за да работят споделените линкове.</p>' : ''}
-<header class="s-head">
-    ${lead ? '<p class="s-kicker"><span class="live-dot" aria-hidden="true"></span>За това се говори най-много сега</p>' : ''}
-    <p class="ai-note ai-top">${AI_TAG}Заглавието и всичко на тази страница освен заглавията на медиите е написано автоматично от изкуствен интелект по ${plural(s.items.length, 'публикация', 'публикации')} на ${plural(r.trust.outlets, 'медия', 'медии')}, без човешка редакция. Може да има грешки: всяко твърдение води към публикацията, от която е взето, проверявай там. <a href="/about/">Как работи</a></p>
-    <h1 class="s-title">${esc(s.title)}</h1>
-    ${s.summary ? `<p class="s-lede">${esc(s.summary)}</p>` : ''}
-    <p class="s-facts"><b>${plural(r.trust.outlets, 'медия пише', 'медии пишат')}</b> за това<span class="t-sep"> · </span>${plural(items.length, 'публикация', 'публикации')}${lastHour ? `<span class="t-sep"> · </span><span class="t-hour">+${lastHour} за последния час</span>` : ''}<span class="t-sep"> · </span>започна ${esc(when(first, now))}</p>
-    <p class="s-src" role="img" aria-label="${esc(`Пишат: ${outlets.map((i) => displayName(i.source)).join(', ')}`)}">${outlets.map((i) => srcMark(i.source)).join('')}${more > 0 ? `<span class="t-more">+${more}</span>` : ''}</p>
-    <p class="s-trust">Може ли да се вярва: <span class="trust trust-${r.trust.id}">${esc(r.trust.label)}</span>${coverageBar(s, { legend: true })}</p>
+<main id="main">
+<header class="s-hero">
+    <div class="wrap narrow">
+        <a class="back" href="/">← За какво говори България</a>
+        ${cold ? '<p class="cold-note">За тази тема вече почти не се пише и я няма на началната страница. Страницата остава, за да работят споделените линкове.</p>' : ''}
+        ${lead ? '<p class="s-kicker"><span class="live-dot" aria-hidden="true"></span>За това се говори най-много сега</p>' : ''}
+        <p class="ai-note ai-top">${AI_TAG}Заглавието и всичко на тази страница освен заглавията на медиите е написано автоматично от изкуствен интелект по ${plural(s.items.length, 'публикация', 'публикации')} на ${plural(r.trust.outlets, 'медия', 'медии')}, без човешка редакция. Може да има грешки: всяко твърдение води към публикацията, от която е взето, проверявай там. <a href="/about/">Как работи</a></p>
+        <h1 class="s-title">${esc(s.title)}</h1>
+        ${s.summary ? `<p class="s-lede">${esc(s.summary)}</p>` : ''}
+        <ul class="s-nums">
+            <li><b>${r.trust.outlets}</b><span>${r.trust.outlets === 1 ? 'медия пише' : 'медии пишат'}</span></li>
+            <li><b>${items.length}</b><span>${items.length === 1 ? 'публикация' : 'публикации'}</span></li>
+            ${lastHour ? `<li><b>+${lastHour}</b><span>за последния час</span></li>` : ''}
+            <li><b class="s-since">${esc(when(first, now))}</b><span>начало</span></li>
+        </ul>
+        <p class="s-src" role="img" aria-label="${esc(`Пишат: ${outlets.map((i) => displayName(i.source)).join(', ')}`)}">${outlets.map((i) => srcMark(i.source)).join('')}${more > 0 ? `<span class="t-more">+${more}</span>` : ''}</p>
+    </div>
 </header>
+<div class="wrap narrow">
+<p class="s-trust">Може ли да се вярва: <span class="trust trust-${r.trust.id}">${esc(r.trust.label)}</span>${coverageBar(s, { legend: true })}</p>
 ${videoBlock(s, now)}
 ${timelineBlock(r, now)}
 ${sourcesBlock(s, now)}
 ${repliesBlock(s)}
 ${moreBlock(r, ranked, now)}
+</div>
 </main>
 ${footer()}
 </body>
@@ -892,13 +960,14 @@ function write(file, content) {
 async function writeImages(ranked, outDir) {
     const main = ranked.filter(isMain);
     try {
-        const top = main.slice(0, 3).map((r) => ({
+        const top = main.slice(0, 5).map((r) => ({
             title: r.story.title,
-            level: r.level.id,
+            heat: r.heat,
+            colour: colourOf(r.story.id),
         }));
         write(path.join(outDir, 'og', 'home.png'), await homeImage(top));
         for (const r of ranked) {
-            const png = await storyImage({ title: r.story.title });
+            const png = await storyImage({ title: r.story.title, colour: colourOf(r.story.id) });
             write(path.join(outDir, 'og', `${r.story.id}.png`), png);
         }
         write(path.join(outDir, 'icon-192.png'), await iconPng(192));
@@ -930,7 +999,9 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
         };
     }
     const ranked = rankStories(state.stories, now);
-    write(path.join(outDir, 'index.html'), frontPage(state, ranked, now));
+    const clock = newsClock(state.stories, now);
+    COLOURS = colourMap(ranked.filter(isMain));
+    write(path.join(outDir, 'index.html'), frontPage(state, ranked, now, clock));
     // Every story in the state has a page, the cold ones too; then every
     // remembered one. An address, once shared, keeps working.
     const shown = new Set(ranked.map((r) => r.story.id));
