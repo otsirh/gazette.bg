@@ -116,7 +116,7 @@ async function startSky(opts) {
         const { initSky } = await import(url.href);
         sky = initSky(root, opts);
     } catch {
-        // No sky: the wire and the ranking below say the same in words.
+        // No sky: the wire and the list of what is talked about most say the same in words.
     }
 }
 
