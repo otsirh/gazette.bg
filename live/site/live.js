@@ -149,7 +149,7 @@ const version = () => document.body.dataset.version;
 
 // ─── The mosaic ─────────────────────────────────────────────────────────
 //
-// The tiles share the screen by heat (a squarified treemap). The last hour
+// The tiles share the screen by heat, in rows read like text. The last hour
 // plays again: each item pops its outlet's icon into its tile, which grows
 // and pushes the others; a pill says who wrote about what, and when. After
 // an update, only what is new plays.
@@ -157,49 +157,79 @@ const version = () => document.body.dataset.version;
 const PLAY_MS = 750;
 const fmtHM = new Intl.DateTimeFormat('bg-BG', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
 
-function squarify(items, x, y, w, h) {
-    const out = [];
-    const total = items.reduce((a, b) => a + b.v, 0) || 1;
-    let rest = items.map((r) => ({ ...r, a: (r.v * w * h) / total }));
-    const worst = (row, side) => {
-        const s = row.reduce((a, b) => a + b.a, 0);
-        const mx = Math.max(...row.map((r) => r.a));
-        const mn = Math.min(...row.map((r) => r.a));
-        return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
-    };
-    while (rest.length) {
-        const side = Math.min(w, h);
-        let row = [rest[0]];
-        let best = worst(row, side);
-        for (let k = 1; k < rest.length; k++) {
-            const next = [...row, rest[k]];
-            const s = worst(next, side);
-            if (s > best) break;
-            row = next;
-            best = s;
-        }
-        const sum = row.reduce((a, b) => a + b.a, 0);
-        if (w >= h) {
-            const cw = sum / h;
-            let cy = y;
-            for (const r of row) {
-                out.push({ ...r, x, y: cy, w: cw, h: r.a / cw });
-                cy += r.a / cw;
+// Rows with a fixed rhythm, read like text: the most talked about top left,
+// the least bottom right. Each row holds one more tile than the one above
+// (2, 3, 4, 5 on a wide screen; on a phone 1, then 2 a row, since long
+// Bulgarian words need the width), so the shape
+// is the same every time and the eye learns where to look. A row is as tall
+// as its share of the talk, and in a row each tile is as wide as its share,
+// so the area still says how much a topic is talked about; a floor keeps
+// the smallest readable.
+const ROWS_WIDE = [2, 3, 4, 5, 6];
+const ROWS_NARROW = [1, 2];
+
+// Shares to sizes with a floor: a part below `min` gets `min`, and the
+// others share what is left, in proportion.
+function withFloor(values, total, min) {
+    const out = values.map(() => 0);
+    let fixed = new Set();
+    for (let pass = 0; pass < values.length; pass++) {
+        const free = values.reduce((a, v, i) => (fixed.has(i) ? a : a + v), 0) || 1;
+        const room = total - fixed.size * min;
+        let changed = false;
+        values.forEach((v, i) => {
+            if (fixed.has(i)) return;
+            out[i] = (v / free) * room;
+            if (out[i] < min) {
+                fixed = new Set([...fixed, i]);
+                changed = true;
             }
-            x += cw;
-            w -= cw;
-        } else {
-            const ch = sum / w;
-            let cx = x;
-            for (const r of row) {
-                out.push({ ...r, x: cx, y, w: r.a / ch, h: ch });
-                cx += r.a / ch;
-            }
-            y += ch;
-            h -= ch;
-        }
-        rest = rest.slice(row.length);
+        });
+        if (!changed) break;
     }
+    for (const i of fixed) out[i] = min;
+    return out;
+}
+
+// The rows, and how tall the whole needs to be for every row to be readable.
+function rowsOf(items, W) {
+    const pattern = W < 700 ? ROWS_NARROW : ROWS_WIDE;
+    const rows = [];
+    let k = 0;
+    for (let r = 0; k < items.length; r++) {
+        const n = pattern[Math.min(r, pattern.length - 1)];
+        rows.push(items.slice(k, k + n));
+        k += n;
+    }
+    return { rows, pattern };
+}
+const ROW_MIN = (W) => (W < 700 ? 140 : 160);
+const FIRST_MIN = (W) => (W < 700 ? 300 : 320);
+const neededHeight = (n, W) => FIRST_MIN(W) + Math.max(0, n - 1) * ROW_MIN(W);
+
+function rowsLayout(items, W, H) {
+    const { rows, pattern } = rowsOf(items, W);
+    const sums = rows.map((row) => row.reduce((a, b) => a + b.v, 0));
+    const heights = withFloor(sums, H, ROW_MIN(W));
+    const out = [];
+    let y = 0;
+    rows.forEach((row, r) => {
+        // A short last row keeps the width of a full one, so it never
+        // stretches a small topic across the screen.
+        const n = pattern[Math.min(r, pattern.length - 1)];
+        const width = row.length < n && r > 0 ? (W * row.length) / n : W;
+        const widths = withFloor(
+            row.map((it) => it.v),
+            width,
+            Math.min(width / row.length, W < 700 ? 110 : 150) * 0.6,
+        );
+        let x = 0;
+        row.forEach((it, i) => {
+            out.push({ ...it, x, y, w: widths[i], h: heights[r] });
+            x += widths[i];
+        });
+        y += heights[r];
+    });
     return out;
 }
 
@@ -243,14 +273,17 @@ function startMosaic({ since = 0 } = {}) {
 
     function layout() {
         const W = box.clientWidth;
+        if (!W) return;
+        // Tall enough for every row to be readable: below the first screen
+        // if it must be, never squeezed.
+        const n = rowsOf(T, W).rows.length;
+        box.style.minHeight = `${neededHeight(n, W)}px`;
         const H = box.clientHeight;
-        if (!W || !H) return;
-        const tiles = squarify(
+        if (!H) return;
+        const tiles = rowsLayout(
             T.filter((t) => t.el)
                 .map((t) => ({ t, v: Math.max(t.w, 0.2) }))
                 .sort((a, b) => b.v - a.v),
-            0,
-            0,
             W,
             H,
         );
@@ -263,8 +296,11 @@ function startMosaic({ since = 0 } = {}) {
             s.height = `${h}px`;
             // The title as big as the tile allows, in as many lines as fit.
             const k = Math.min(1, Math.sqrt(w * h) / (big * 0.55));
-            const icons = h > 170 && w > 150;
-            const room = h - 2 * (12 + k * 20) - 6 - (12 + k * 4) * 1.7 - (icons ? 30 + k * 12 : 0);
+            const icons = h > 230 && w > 150;
+            // What is left for the title: the tile less its padding, the counts
+            // line, the icons with their margin, and the title's own top gap.
+            const room =
+                h - 6 - 2 * (12 + k * 20) - (12 + k * 4) * 1.6 - 8 - (icons ? 30 + k * 12 + 8 + k * 10 : 0) - 6;
             let fs = Math.max(12, Math.min(58, w / (W < 700 ? 11.5 : 8.2), h / 4.2));
             let lines = Math.floor(room / (fs * 1.07));
             while (lines < 2 && fs > 12) {
