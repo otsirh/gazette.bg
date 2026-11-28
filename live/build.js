@@ -342,8 +342,8 @@ function footer() {
 //
 // The whole page is one question: what is Bulgaria talking about? The sky
 // answers it at a glance (a ball per topic, the icons of the outlets flying
-// in), the wire says what just came in, the ranking says it in words, and the
-// last part says where it all comes from.
+// in), the wire says what just came in, the list of what is talked about most
+// says it in words, and the last part says where it all comes from.
 
 // data-step: when the story last gained a step in its timeline, a real new
 // development; a new article retelling what is known does not count.
@@ -564,7 +564,7 @@ function boardBlock(main, now, clock) {
     const list = main.filter((r) => r.level.id !== 'cool');
     if (!list.length) return '';
     const max = barsMax(list, now);
-    return `<div class="feed"><section class="board" aria-labelledby="topics"><h2 id="topics" class="sec-title">Класацията <span>темите по това колко се говори за тях сега: колкото повече медии пишат и колкото по-ново е, толкова по-нагоре; стълбчетата са публикациите по часове</span></h2>
+    return `<div class="feed"><section class="board" aria-labelledby="topics"><h2 id="topics" class="sec-title">За какво се говори най-много <span>колкото повече медии пишат за нещо и колкото по-ново е, толкова по-нагоре; стълбчетата са публикациите по часове</span></h2>
 <ol class="topics">${list.map((r, i) => topicRow(r, now, clock, max, { summary: i < 3, rank: i + 1 })).join('')}</ol></section></div>`;
 }
 
