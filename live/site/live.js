@@ -4,7 +4,9 @@
 // - Times tick ("преди 3 мин").
 // - New updates slide in: a bar offers them, a tap swaps the page in place,
 //   so the reader keeps their scroll and never sees a reload. Items that
-//   came in since fly into the flow at the top.
+//   came in since fly into the sky at the top.
+// - The sky (sky.js) replays the day for a reader who comes from elsewhere.
+// - On a story, a dot on a small curve follows the timeline as it scrolls.
 // - A returning reader who asks for it sees what changed since their last
 //   visit, marked on the cards. Nothing is kept on the device until they
 //   switch it on (ЗЕТ чл. 4а: storage only for a service explicitly asked
@@ -157,9 +159,79 @@ function markArrivals(since) {
     }
 }
 
+// ─── The sky ────────────────────────────────────────────────────────────
+
+let sky = null;
+
+async function startSky(opts) {
+    const root = document.querySelector('[data-sky]');
+    if (!root?.querySelector('[data-sky-data]')) return;
+    // The same version as this file, so a new release never mixes old and new.
+    const url = new URL(`./sky.js${new URL(import.meta.url).search}`, import.meta.url);
+    try {
+        const { initSky } = await import(url.href);
+        sky = initSky(root, opts);
+    } catch {
+        // No sky: the wire and the ranking below say the same in words.
+    }
+}
+
+// The day replays for a reader who comes from elsewhere, not for one coming
+// back from a story on this site: nothing is stored to know it.
+const fromHere = (() => {
+    try {
+        return new URL(document.referrer).host === location.host;
+    } catch {
+        return false;
+    }
+})();
+
+// ─── A dot that follows the timeline ────────────────────────────────────
+
+const fmtStep = new Intl.DateTimeFormat('bg-BG', {
+    timeZone: 'Europe/Sofia',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+});
+
+let scopeIo = null;
+function timelineScope() {
+    scopeIo?.disconnect();
+    const el = document.querySelector('[data-tl-scope]');
+    if (!el) return;
+    const start = Number(el.dataset.start);
+    const end = Number(el.dataset.end);
+    const temps = el.dataset.temps.split(',').map(Number);
+    const mark = el.querySelector('[data-tl-mark]');
+    const label = el.querySelector('[data-tl-label]');
+    const steps = [...document.querySelectorAll('.tl-step')].filter((li) => li.querySelector('time[datetime]'));
+    const atOf = (li) => Date.parse(li.querySelector('time[datetime]').dateTime);
+    const place = (at) => {
+        const f = Math.max(0, Math.min(1, (at - start) / (end - start)));
+        const k = Math.round(f * (temps.length - 1));
+        mark.style.left = `${(f * 100).toFixed(2)}%`;
+        mark.style.top = `${100 - temps[k]}%`;
+        label.textContent = fmtStep.format(at);
+        el.classList.add('on');
+        // The fuse burns up to the step in view.
+        for (const li of steps) li.classList.toggle('lit', atOf(li) <= at);
+    };
+    scopeIo = new IntersectionObserver(
+        (entries) => {
+            const seen = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+            if (seen.length) place(atOf(seen.at(-1)));
+        },
+        { rootMargin: '-45% 0px -50% 0px' },
+    );
+    for (const li of steps) scopeIo.observe(li);
+}
+
 async function swapIn() {
     const scroll = scrollY;
     const before = newestInFlow();
+    const since = sky?.now ?? 0;
     const res = await fetch(location.pathname, { cache: 'no-store' });
     // The page is gone or the network failed: keep what the reader is
     // reading rather than throw them onto an error page.
@@ -170,6 +242,8 @@ async function swapIn() {
         location.reload();
         return;
     }
+    sky?.destroy();
+    sky = null;
     document.querySelector('main').replaceWith(main);
     document.querySelector('.fresh-bar')?.remove();
     // A story page's own data (heat, level) lives on <body>.
@@ -180,6 +254,7 @@ async function swapIn() {
     document.body.dataset.version = doc.body.dataset.version;
     document.title = doc.title;
     decorate();
+    startSky({ since });
     markArrivals(before);
     scrollTo({ top: scroll });
     toast('Ето най-новото');
@@ -195,7 +270,7 @@ async function checkForUpdate() {
         if (!updatedAt || String(updatedAt) === version()) return;
         // Nothing to lose at the top of the page: just swap it in, unless a
         // video is playing or the reader has opened something.
-        const busy = document.querySelector('main iframe, main details[open]');
+        const busy = document.querySelector('main iframe, main details[open], .sky.is-playing');
         if (scrollY < 120 && !busy) {
             await swapIn();
             return;
@@ -238,6 +313,7 @@ document.addEventListener('keydown', (e) => {
 
 function decorate() {
     tick();
+    timelineScope();
     sinceSwitch();
     const counts = markSince();
     sinceBar(counts);
@@ -276,6 +352,7 @@ document.addEventListener('click', (e) => {
 });
 
 decorate();
+startSky({ replay: !fromHere });
 setInterval(tick, MINUTE);
 
 // The offline copy is gone: undo the worker and caches of earlier visits.

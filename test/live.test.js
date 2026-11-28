@@ -950,14 +950,14 @@ test('plain words: a name with a number gets quotes, kinds and trust in everyday
     fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('the flow opens the outlet’s own article, not our page', async () => {
+test('the wire opens the outlet’s own article, not our page', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
     const s = story([item('a', 'bta', 0.5, { url: 'https://www.bta.bg/a1' }), item('b', 'euronews', 0.4)], {
         id: 'just1234',
     });
     await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    const rail = home.slice(home.indexOf('class="flow-in"'), home.indexOf('</ol>', home.indexOf('class="flow-in"')));
+    const rail = home.slice(home.indexOf('class="wire"'), home.indexOf('</ol>', home.indexOf('class="wire"')));
     assert.ok(rail.includes('href="https://www.bta.bg/a1" rel="noopener" target="_blank"'));
     assert.ok(!rail.includes('href="/s/'));
     fs.rmSync(out, { recursive: true, force: true });
@@ -1090,7 +1090,8 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     const page = fs.readFileSync(path.join(out, 's', 'grow1234', 'index.html'), 'utf8');
     assert.match(page, /id="why"/);
     assert.match(page, /Как се разгоря/);
-    assert.match(page, /Кой вдига градусите/);
+    assert.match(page, /Кой говори най-много/);
+    assert.ok(!/\d°/.test(page.replace(/<[^>]+>/g, ' ')), 'no degrees anywhere');
     assert.match(page, /href="#timeline"/);
     // Videos come before the timeline, in the page and in the chips at the top.
     assert.ok(page.indexOf('id="videos"') < page.indexOf('id="timeline"'));
@@ -1105,7 +1106,7 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
     const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    assert.match(home, /class="flow"/);
+    assert.match(home, /class="sky"/);
     assert.match(home, /Откъде идва информацията/);
     assert.match(home, /За последните 24 часа: <b>9 публикации<\/b> от <b>9 източника<\/b>/);
     fs.rmSync(out, { recursive: true, force: true });

@@ -124,7 +124,8 @@ export async function storyImage({ title }) {
     );
 }
 
-// The front page: what is hottest right now.
+// The front page: what Bulgaria talks about most right now, each topic with
+// its ball of light.
 export async function homeImage(top) {
     return render(
         el(
@@ -146,23 +147,23 @@ export async function homeImage(top) {
                 el(
                     'div',
                     { fontSize: 47, fontWeight: 700, lineHeight: 1.1, letterSpacing: -1 },
-                    'Какво се случва в България сега',
+                    'За какво говори България',
                 ),
                 el(
                     'div',
                     { flexDirection: 'column', gap: 16 },
-                    top
-                        .slice(0, 3)
-                        .map((t) =>
-                            el('div', { alignItems: 'center', gap: 18, fontSize: 25, color: C.text }, [
-                                el(
-                                    'div',
-                                    { width: 74, color: levelColor(t.level), fontWeight: 700, fontSize: 28 },
-                                    `${t.temp}°`,
-                                ),
-                                el('div', { flex: 1, lineClamp: 1, fontWeight: 400 }, t.title),
-                            ]),
-                        ),
+                    top.slice(0, 3).map((t) =>
+                        el('div', { alignItems: 'center', gap: 18, fontSize: 25, color: C.text }, [
+                            el('div', {
+                                width: 30,
+                                height: 30,
+                                borderRadius: 15,
+                                background: t.color ?? levelColor(t.level),
+                                boxShadow: `0 0 22px ${t.color ?? levelColor(t.level)}`,
+                            }),
+                            el('div', { flex: 1, lineClamp: 1, fontWeight: 400 }, t.title),
+                        ]),
+                    ),
                 ),
             ],
         ),
