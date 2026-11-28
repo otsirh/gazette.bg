@@ -16,7 +16,7 @@ import { isWebUrl } from './lib/feeds.js';
 import { homeImage, iconPng, storyImage } from './lib/og.js';
 import { placeOf } from './lib/places.js';
 import { inElectionSilence, isPollStory, loadPolicy, POLL, silenceFilter } from './lib/policy.js';
-import { axisTicks, buckets, contributors, dayStats, flowOf, heatCurve, outletCounts } from './lib/pulse.js';
+import { axisTicks, buckets, contributors, DAY, dayStats, heatCurve, outletCounts } from './lib/pulse.js';
 import { publicState } from './lib/seal.js';
 import { heatAt, LEVELS, lastAt, newsClock, rankStories, scoreStories, sparkline, WALL_CLOCK } from './lib/stories.js';
 import { outletOf, SOURCE_BY_ID, SOURCES, tierOf } from './sources.js';
@@ -36,7 +36,7 @@ const CONTACT = /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(process.env.LIVE_CONT
 const HOUR = 3600 * 1000;
 
 // Bumped by hand when style.css or live.js change, so browsers fetch them anew.
-const ASSET_VERSION = '41';
+const ASSET_VERSION = '43';
 
 const shortHash = (t) => createHash('sha1').update(String(t)).digest('base64url').slice(0, 8);
 
@@ -221,13 +221,35 @@ export const tempOf = (heat) => Math.max(1, Math.min(99, Math.round((Math.log1p(
 
 const TREND = {
     new: { sym: '✦', label: 'нова' },
-    up: { sym: '▲', label: 'пишат все повече' },
-    steady: { sym: '●', label: 'пишат все така' },
-    down: { sym: '▼', label: 'пишат все по-малко' },
+    up: { sym: '▲', label: 'говори се все повече' },
+    steady: { sym: '●', label: 'говори се все така' },
+    down: { sym: '▼', label: 'говори се все по-малко' },
 };
 
-function tempBadge(r) {
-    return `<span class="temp heat-${r.level.id}" title="Колко медии пишат за новината сега (градусите не са времето навън)"><b>${tempOf(r.heat)}°</b></span>`;
+// What the level means, in words: not degrees, how much people talk.
+const SAY = { hot: 'Всички говорят за това', warm: 'Говори се', cool: 'Утихва' };
+
+// The colour of how much a topic is talked about: violet when barely, through
+// magenta and orange, to white-gold when everyone is on it. The same scale
+// as the sky (site/sky.js).
+const EMBER = [
+    [0, [88, 80, 140]],
+    [30, [124, 58, 237]],
+    [50, [219, 39, 119]],
+    [68, [249, 115, 22]],
+    [84, [250, 204, 21]],
+    [100, [255, 247, 214]],
+];
+export function emberOf(t) {
+    for (let k = 1; k < EMBER.length; k++) {
+        if (t <= EMBER[k][0]) {
+            const [t0, c0] = EMBER[k - 1];
+            const [t1, c1] = EMBER[k];
+            const f = (t - t0) / (t1 - t0);
+            return `rgb(${c0.map((v, i) => Math.round(v + (c1[i] - v) * f)).join(' ')})`;
+        }
+    }
+    return 'rgb(255 247 214)';
 }
 
 // On a card: only which way it is going. The level ("Гореща") is the group
@@ -240,7 +262,7 @@ function cardTrend(r) {
 function chips(r, now) {
     const t = TREND[r.trend];
     const lastHour = r.story.items.filter((i) => now - i.at < HOUR).length;
-    return `<span class="lvl heat-${r.level.id}">${esc(r.level.label)}</span><span class="trend trend-${r.trend}">${t.sym} ${esc(t.label)}</span>${lastHour ? `<span class="fresh">+${plural(lastHour, 'публикация', 'публикации')} за последния час</span>` : ''}`;
+    return `<span class="lvl heat-${r.level.id}">${esc(SAY[r.level.id])}</span><span class="trend trend-${r.trend}">${t.sym} ${esc(t.label)}</span>${lastHour ? `<span class="fresh">+${plural(lastHour, 'публикация', 'публикации')} за последния час</span>` : ''}`;
 }
 
 const videosOf = (story) =>
@@ -282,8 +304,7 @@ function head({ title, description, canonical, image, ld = null, noindex = false
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f4f7" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d12" />
+    <meta name="theme-color" content="#07060b" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -310,7 +331,6 @@ function footer() {
     return `<footer class="footer">
     <div class="wrap footer-inner">
         <div class="footer-brand"><span class="live-dot" aria-hidden="true"></span> live.gazette.bg</div>
-        <ul class="legend">${KIND_ORDER.map((k) => `<li><i class="kd k-${k}"></i>${esc(KINDS[k].long)}</li>`).join('')}</ul>
         <p>Текстовете тук не ги пише журналист: пише ги компютърна програма с изкуствен интелект (Claude на фирмата Anthropic) по публикациите на ${SOURCES.length} медии и институции. Може да сбърка. Всяко твърдение води към публикацията, от която е взето – проверявай там.</p>
         <p><a href="/about/">За сайта, поправки и поверителност</a> · <a href="/corrections/">Поправки</a> · <a href="/sources/">Източници и как се оценяват</a></p>
         <p><button type="button" class="btn btn-ghost btn-small" data-since-toggle aria-pressed="false">Отбелязвай ми новото от последното посещение (пази се само в браузъра)</button></p>
@@ -320,9 +340,10 @@ function footer() {
 
 // ─── Front page ─────────────────────────────────────────────────────────
 //
-// Read top to bottom, it answers: what is happening (the numbers of the
-// day), how the news comes in and where it goes (the flow), which topics are
-// hot and why (the board), and where it all comes from (the outlets).
+// The whole page is one question: what is Bulgaria talking about? The sky
+// answers it at a glance (a ball per topic, the icons of the outlets flying
+// in), the wire says what just came in, the ranking says it in words, and the
+// last part says where it all comes from.
 
 // data-step: when the story last gained a step in its timeline, a real new
 // development; a new article retelling what is known does not count.
@@ -333,85 +354,140 @@ function cardData(r) {
 }
 
 // The day in one sentence: how much came in, from how many, into how many
-// topics, and how many of them are hot.
-function heroBlock(state, main, now) {
+// topics.
+function daySentence(state, main, now) {
     const d = dayStats(state.stories, now);
+    if (!d.items) return '';
     const shown = main.filter((r) => r.level.id !== 'cool').length;
-    const hot = main.filter((r) => r.level.id === 'hot').length;
-    let topics = '';
-    if (shown === 1) topics = ` Сега се говори най-много за <b>една тема</b>${hot ? ' и тя е гореща' : ''}.`;
-    else if (shown > 1) {
-        topics = ` Сега се говори най-много за <b>${shown} теми</b>`;
-        if (hot === shown) topics += ' и всички са горещи';
-        else if (hot === 1) topics += ' – <b>една</b> от тях е гореща';
-        else if (hot > 1) topics += ` – <b>${hot}</b> от тях са горещи`;
-        topics += '.';
+    const topics = shown ? `, събрани в <b>${plural(shown, 'тема', 'теми')}</b>` : '';
+    return `За последните 24 часа: <b>${plural(d.items, 'публикация', 'публикации')}</b> от <b>${plural(d.outlets, 'източник', 'източника')}</b>${topics}. Последната дойде ${timeEl(d.last, now, true)}.`;
+}
+
+// The sky of the news: every topic a glowing ball that grows and heats up
+// as outlets write about it, every item the icon of its outlet flying into
+// its ball. live.js draws it on a canvas and, on a first visit, replays the
+// last 24 hours in a few seconds, so the reader sees topics being born and
+// catching fire; a slider goes back to any hour of the day.
+//
+// The page carries only numbers for it: each topic's heat every half hour
+// of the day, and each item's time, topic and outlet. Without JavaScript
+// the wire and the board below say the same in words.
+const SKY_TOPICS = 24;
+const SKY_STEPS = 48;
+const WIRE_MAX = 8;
+
+function skyData(shown, now, clock) {
+    const start = now - DAY;
+    const step = DAY / SKY_STEPS;
+    const outlets = [];
+    const outletIndex = new Map();
+    const outletOfItem = (it) => {
+        const o = outletOf(it.source);
+        if (!outletIndex.has(o)) {
+            outletIndex.set(o, outlets.length);
+            outlets.push([ICONS_FOUND.has(o) ? o : '', displayName(it.source)]);
+        }
+        return outletIndex.get(o);
+    };
+    const topics = shown.slice(0, SKY_TOPICS);
+    const items = [];
+    topics.forEach((r, t) => {
+        for (const it of r.story.items) {
+            if (it.at <= start || it.at > now) continue;
+            items.push([Math.round((it.at - start) / 1000), t, outletOfItem(it)]);
+        }
+    });
+    items.sort((a, b) => a[0] - b[0]);
+    return {
+        start,
+        now,
+        step,
+        topics: topics.map((r) => ({
+            id: r.story.id,
+            title: r.story.title,
+            heat: Array.from({ length: SKY_STEPS + 1 }, (_, k) =>
+                Number(heatAt(r.story, start + k * step, clock).toFixed(2)),
+            ),
+            hour: r.story.items.filter((i) => i.at <= now && now - i.at < HOUR).length,
+            outlets: r.trust.outlets,
+        })),
+        items,
+        outlets,
+    };
+}
+
+// Items per half hour over the day, every story: the pulse under the slider.
+function dayPulse(stories, now) {
+    const counts = buckets(
+        stories.flatMap((s) => s.items),
+        now - DAY,
+        now,
+        SKY_STEPS,
+    );
+    const max = Math.max(1, ...counts);
+    const w = 480;
+    const h = 36;
+    const bw = w / counts.length;
+    return `<svg class="sky-pulse" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${counts
+        .map((c, k) => {
+            if (!c) return '';
+            const bh = Math.max(1.5, (c / max) * h);
+            return `<rect x="${(k * bw + 0.8).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${(bw - 1.6).toFixed(1)}" height="${bh.toFixed(1)}"/>`;
+        })
+        .join('')}</svg>`;
+}
+
+const fmtToday = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
+
+function skyBlock(state, main, now, clock) {
+    const shown = main.filter((r) => r.level.id !== 'cool');
+    const sentence = daySentence(state, main, now);
+    if (!shown.length) {
+        return `<section class="sky sky-empty"><div class="sky-head"><h1 class="sky-h1">За какво говори България</h1><p class="sky-sub">${sentence || 'Все още няма събрани теми. Първото обновяване идва до 10 минути.'}</p></div></section>`;
     }
-    return `<section class="hero" aria-labelledby="hero-title">
-    <h1 id="hero-title" class="hero-title">Какво се случва в България сега</h1>
-    ${
-        d.items
-            ? `<p class="hero-sub">За последните 24 часа: <b>${plural(d.items, 'публикация', 'публикации')}</b> от <b>${plural(d.outlets, 'източник', 'източника')}</b>.${topics} Последната публикация дойде ${timeEl(d.last, now, true)}.</p>`
-            : ''
-    }
+    const data = skyData(shown, now, clock);
+    const json = JSON.stringify(data).replace(/</g, '\\u003c');
+    return `<section class="sky" data-sky aria-labelledby="sky-title">
+    <div class="sky-head">
+        <p class="sky-kicker"><span class="live-dot" aria-hidden="true"></span><span data-sky-clock>Сега</span><span class="sky-date">${esc(capFirst(fmtToday.format(now)))}</span></p>
+        <h1 id="sky-title" class="sky-h1">За какво говори България</h1>
+        <p class="sky-sub">${sentence}</p>
+        <p class="ai-note sky-ai">Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
+    </div>
+    <div class="sky-stage" data-sky-stage>
+        <canvas aria-hidden="true"></canvas>
+        <a class="sky-tip" data-sky-tip hidden href="/"></a>
+    </div>
+    <p class="sky-legend" aria-hidden="true"><span class="sl"><span class="sl-ball"></span>тема: колкото повече медии пишат, толкова е по-голяма и по-светла</span><span class="sl"><span class="sl-icon"></span>иконка: публикация, която влиза</span></p>
+    <p class="sky-now" data-sky-now aria-hidden="true"></p>
+    <div class="sky-scrub">
+        <button type="button" class="sky-play" data-sky-play aria-label="Пусни деня отначало"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>
+        <div class="sky-track">
+            ${dayPulse(state.stories, now)}
+            <span class="sky-played" data-sky-played></span>
+            <input type="range" min="0" max="1000" value="1000" step="1" data-sky-range aria-label="Час от последните 24 часа" />
+        </div>
+        <span class="sky-ends" aria-hidden="true"><span>преди 24 ч</span><span>сега</span></span>
+    </div>
+    <script type="application/json" data-sky-data>${json}</script>
 </section>`;
 }
 
-// How the news comes in: the newest items on the left, each line running to
-// the topic it joined on the right. A dot travels along every line, so the
-// page shows what it does: new items keep coming and gather into topics.
-const FLOW_ROWS = 8;
-const FLOW_TOPICS = 5;
-
-function flowBlock(main, now) {
-    const { top, latest } = flowOf(main, now, { rows: FLOW_ROWS, topics: FLOW_TOPICS });
+// The newest items, each opening the outlet's own article: the news wire.
+function wireBlock(main, now) {
+    const latest = main
+        .flatMap((r) => r.story.items.filter((it) => it.at <= now).map((it) => ({ it, story: r.story })))
+        .sort((a, b) => b.it.at - a.it.at)
+        .slice(0, WIRE_MAX);
     if (!latest.length) return '';
-    // The other topics on the board below; an item may also go to a quieter
-    // one that is not on it.
-    const others = main.filter((r) => r.level.id !== 'cool').length - top.length;
-    const otherNode = others > 0 || latest.some((x) => x.topic < 0);
-    const nodes = top.length + (otherNode ? 1 : 0);
-    const y = (i, n) => (((i + 0.5) * 100) / n).toFixed(2);
-    const levelOfTopic = (t) => (t < 0 ? 'other' : top[t].level.id);
-    const lines = latest
-        .map((x, i) => {
-            const y0 = y(i, latest.length);
-            const y1 = y(x.topic < 0 ? top.length : x.topic, nodes);
-            return `M0 ${y0} C55 ${y0} 45 ${y1} 100 ${y1}`;
-        })
-        .map((d, i) => ({ d, lvl: levelOfTopic(latest[i].topic) }));
-    const svg = `<svg class="flow-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines
+    return `<section class="wire-box" aria-labelledby="wire-title">
+    <h2 id="wire-title" class="sec-title"><span class="live-dot" aria-hidden="true"></span>Току-що влезе <span>отваря се статията на медията</span></h2>
+    <ol class="wire">${latest
         .map(
-            ({ d, lvl }) => `<path class="fl fl-${lvl}" d="${d}" pathLength="100" vector-effect="non-scaling-stroke"/>`,
+            ({ it, story }) =>
+                `<li class="fi"><a href="${href(it.url)}" rel="noopener" target="_blank"><span class="fi-meta">${srcMark(it.source)}<b>${sourceLabel(it.source)}</b>${it.kind === 'video' ? ' ▶' : ''}<span class="fi-time"> · ${timeEl(it.at, now, true)}</span></span><span class="fi-title">${esc(it.title?.trim() ? itemTitle(it) : story.title)}</span></a></li>`,
         )
-        .join('')}${lines
-        .map(
-            ({ d, lvl }, i) =>
-                `<path class="fd fl-${lvl}" d="${d}" pathLength="100" vector-effect="non-scaling-stroke" style="animation-delay:${(i * 0.9).toFixed(1)}s"/>`,
-        )
-        .join('')}</svg>`;
-    const inRows = latest
-        .map(
-            ({ item: it, story, topic }) =>
-                `<li class="fi fl-${levelOfTopic(topic)}"><a href="${href(it.url)}" rel="noopener" target="_blank"><span class="fi-meta">${srcMark(it.source)}<b>${sourceLabel(it.source)}</b>${it.kind === 'video' ? ' ▶' : ''}<span class="fi-time"> · ${timeEl(it.at, now, true)}</span></span><span class="fi-title">${esc(it.title?.trim() ? itemTitle(it) : story.title)}</span></a></li>`,
-        )
-        .join('');
-    const topicRows = top
-        .map((r) => {
-            const lastHour = r.story.items.filter((i) => i.at <= now && now - i.at < HOUR).length;
-            return `<li class="fn heat-${r.level.id}"><a href="/s/${esc(r.story.id)}/"><span class="fn-temp">${tempOf(r.heat)}°</span><span class="fn-text"><span class="fn-title">${esc(r.story.title)}</span>${lastHour ? `<span class="fn-in">+${plural(lastHour, 'нова', 'нови')} за час</span>` : ''}</span></a></li>`;
-        })
-        .join('');
-    const other = otherNode
-        ? `<li class="fn fn-other"><a href="${others > 0 ? '#topics' : '/'}"><span class="fn-text"><span class="fn-title">Други теми</span>${others > 0 ? `<span class="fn-in">още ${plural(others, 'тема', 'теми')} по-долу</span>` : ''}</span></a></li>`
-        : '';
-    return `<section class="flow" aria-labelledby="flow-title" style="--rows:${latest.length};--nodes:${nodes}">
-    <h2 id="flow-title" class="sec-title"><span class="live-dot" aria-hidden="true"></span>Как влизат новините <span>отляво: най-новите публикации; отдясно: темата, в която отиде всяка</span></h2>
-    <div class="flow-grid">
-        <ol class="flow-in" aria-label="Най-новите публикации">${inRows}</ol>
-        ${svg}
-        <ol class="flow-topics" aria-label="Темите, в които отиват">${topicRows}${other}</ol>
-    </div>
+        .join('')}</ol>
 </section>`;
 }
 
@@ -443,22 +519,31 @@ function outletIcons(r, now, clock, max = 8) {
         .join('')}${more > 0 ? `<span class="more-n">+${more}</span>` : ''}</span>`;
 }
 
-function topicRow(r, now, clock, max, { summary = false } = {}) {
+// A topic as a glowing ball: the more it is talked about, the bigger and
+// brighter; it beats faster the more came in over the last hour.
+const lastHourOf = (story, now) => story.items.filter((i) => i.at <= now && now - i.at < HOUR).length;
+const beatOf = (n) => Math.max(0.7, 3.6 / (1 + n / 4)).toFixed(2);
+
+function orb(r, now, inner = '', cls = '') {
+    const t = tempOf(r.heat);
+    return `<span class="orb${cls ? ` ${cls}` : ''}" style="--t:${t};--c:${emberOf(t)};--beat:${beatOf(lastHourOf(r.story, now))}s" aria-hidden="true">${inner}</span>`;
+}
+
+function topicRow(r, now, clock, max, { summary = false, rank = 0 } = {}) {
     const s = r.story;
     const counts = sparkline(s, now, 24, HOUR);
     const lastHour = counts.at(-1);
     const vids = videosOf(s).length;
-    const temp = tempOf(r.heat);
     const why = [
         `<b>${plural(r.trust.outlets, 'медия', 'медии')}</b>`,
-        lastHour ? `<b>+${plural(lastHour, 'нова', 'нови')}</b> за последния час` : '',
+        lastHour ? `<b>+${lastHour}</b> за последния час` : '',
         vids ? `▶ ${plural(vids, 'видео', 'видеа')}` : '',
     ].filter(Boolean);
-    return `<li class="topic heat-${r.level.id}" ${cardData(r)}>
+    return `<li class="topic heat-${r.level.id}${summary ? ' topic-lead' : ''}" style="--c:${emberOf(tempOf(r.heat))}" ${cardData(r)}>
     <a class="topic-link" href="/s/${esc(s.id)}/">
-        <span class="therm" style="--t:${temp}" title="Колко се пише за темата сега (градусите не са времето навън)"><b>${temp}°</b><i aria-hidden="true"><i></i></i></span>
+        <span class="topic-rank">${rank ? `<span class="rank-n">${String(rank).padStart(2, '0')}</span>` : ''}${orb(r, now)}</span>
         <span class="topic-body">
-            <span class="topic-top">${AI_TAG}${cardTrend(r)}<span class="ago">${timeEl(lastAt(s), now, true)}</span></span>
+            <span class="topic-top">${AI_TAG}<span class="lvl heat-${r.level.id}">${esc(SAY[r.level.id])}</span>${cardTrend(r)}<span class="ago">${timeEl(lastAt(s), now, true)}</span></span>
             <h3 class="topic-title">${esc(s.title)}</h3>
             ${summary && s.summary ? `<span class="topic-summary">${esc(s.summary)}</span>` : ''}
             <span class="topic-why">${why.join('<span class="sep"> · </span>')}</span>
@@ -476,21 +561,11 @@ function topicRow(r, now, clock, max, { summary = false } = {}) {
 const barsMax = (rows, now) => Math.max(1, ...rows.map((r) => Math.max(...sparkline(r.story, now, 24, HOUR))));
 
 function boardBlock(main, now, clock) {
-    const hot = main.filter((r) => r.level.id === 'hot');
-    const warm = main.filter((r) => r.level.id === 'warm');
-    const max = barsMax([...hot, ...warm], now);
-    const groups = [];
-    if (hot.length) {
-        groups.push(`<section class="board" aria-labelledby="topics"><h2 id="topics" class="sec-title t-hot">Горещите теми <span>градусите растат с всяка медия, която пише по темата, и падат, когато спрат да пишат; всяко стълбче е един час</span></h2>
-<ol class="topics">${hot.map((r) => topicRow(r, now, clock, max, { summary: true })).join('')}</ol></section>`);
-    }
-    if (warm.length) {
-        groups.push(`<section class="board" aria-labelledby="${hot.length ? 'g-warm' : 'topics'}"><h2 id="${hot.length ? 'g-warm' : 'topics'}" class="sec-title t-warm">Още теми <span>пише се за тях, но не колкото за горещите</span></h2>
-<ol class="topics topics-small">${warm.map((r) => topicRow(r, now, clock, max)).join('')}</ol></section>`);
-    }
-    return groups.length
-        ? `<div class="feed">${groups.join('\n')}</div>`
-        : '<p class="empty">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>';
+    const list = main.filter((r) => r.level.id !== 'cool');
+    if (!list.length) return '';
+    const max = barsMax(list, now);
+    return `<div class="feed"><section class="board" aria-labelledby="topics"><h2 id="topics" class="sec-title">Класацията <span>темите по това колко се говори за тях сега: колкото повече медии пишат и колкото по-ново е, толкова по-нагоре; стълбчетата са публикациите по часове</span></h2>
+<ol class="topics">${list.map((r, i) => topicRow(r, now, clock, max, { summary: i < 3, rank: i + 1 })).join('')}</ol></section></div>`;
 }
 
 // Where it all comes from: the outlets that published the most in the last
@@ -521,7 +596,7 @@ function frontPage(state, ranked, now, clock) {
     const main = ranked.filter(isMain);
     const top = main[0];
     return `${head({
-        title: 'Какво се случва в България сега — live.gazette.bg',
+        title: 'За какво говори България сега — live.gazette.bg',
         description: top
             ? `Сега най-горещо: ${top.story.title} (заглавие от изкуствен интелект). Всички актуални теми, подредени по това колко се говори за тях, с първоизточника и видеата.`
             : 'Актуалните теми в България, подредени по това колко се говори за тях, с първоизточника и видеата.',
@@ -547,14 +622,15 @@ function frontPage(state, ranked, now, clock) {
     })}
 <body class="home" data-version="${state.updatedAt}">
 ${topbar(state, now)}
-<main id="main" class="wrap">
-${state.silence ? '<p class="silence">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
-${heroBlock(state, main, now)}
-<p class="ai-note home-ai">Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
+<main id="main">
+${state.silence ? '<p class="silence wrap">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
+${skyBlock(state, main, now, clock)}
+<div class="wrap">
 <div class="since" data-since hidden></div>
-${flowBlock(main, now)}
+${wireBlock(main, now)}
 ${boardBlock(main, now, clock)}
 ${originsBlock(state.stories, now)}
+</div>
 </main>
 ${footer()}
 </body>
@@ -605,19 +681,22 @@ function sourcesBlock(story, now) {
 </section>`;
 }
 
-// Why the story is as hot as it is, in numbers anyone reads: how many
-// outlets, how many items, how many in the last hour, how it changed, and
-// who adds the most.
-const WHY_TITLE = { hot: 'Защо е гореща', warm: 'Защо се говори за нея', cool: 'Колко се говори за нея' };
+// Why the story is talked about, in numbers anyone reads: how many outlets,
+// how many items, how many in the last hour, the last three hours against
+// the three before, and who writes the most.
+const WHY_TITLE = {
+    hot: 'Защо всички говорят за това',
+    warm: 'Защо се говори за това',
+    cool: 'Колко се говори за това',
+};
 
-function whyBlock(r, ranked, now, clock) {
+function whyBlock(r, ranked, now) {
     const s = r.story;
     const items = s.items.filter((i) => i.at <= now);
     const lastHour = items.filter((i) => now - i.at < HOUR).length;
     const vids = s.sensitive ? 0 : videosOf(s).length;
-    const temp = tempOf(r.heat);
     const tiles = [
-        [r.trust.outlets, r.trust.outlets === 1 ? 'медия пише по темата' : 'медии пишат по темата'],
+        [r.trust.outlets, r.trust.outlets === 1 ? 'медия пише за това' : 'медии пишат за това'],
         [items.length, items.length === 1 ? 'публикация общо' : 'публикации общо'],
         [`+${lastHour}`, 'за последния час'],
         ...(vids ? [[vids, vids === 1 ? 'видео' : 'видеа']] : []),
@@ -627,40 +706,47 @@ function whyBlock(r, ranked, now, clock) {
     if (r.trend === 'new') {
         change = `Темата е нова: първата публикация дойде ${timeEl(first, now, true)}.`;
     } else {
-        const before = tempOf(heatAt(s, now - 3 * HOUR, clock));
-        const how = { up: 'пишат все повече', down: 'пишат все по-малко', steady: 'пишат все така' }[r.trend];
-        change = `Преди 3 часа беше <b>${before}°</b>, сега е <b>${temp}°</b>: ${how}.`;
+        const recent = items.filter((i) => now - i.at < 3 * HOUR).length;
+        const before = items.filter((i) => now - i.at >= 3 * HOUR && now - i.at < 6 * HOUR).length;
+        const how = { up: 'Говори се все повече.', down: 'Говори се все по-малко.', steady: 'Говори се все така.' }[
+            r.trend
+        ];
+        change = `За последните 3 часа: <b>${plural(recent, 'публикация', 'публикации')}</b>; за 3-те часа преди това: <b>${before}</b>. ${how}`;
     }
     const lead =
         ranked[0]?.story.id === s.id && r.level.id === 'hot'
-            ? '<p class="why-lead">Това е най-горещата тема в момента.</p>'
+            ? '<p class="why-lead">№ 1: за това се говори най-много в момента.</p>'
             : '';
-    const list = contributors(s, now, clock);
-    const top = list.slice(0, 8);
-    const maxShare = top[0]?.share || 1;
-    const rest = list.length - top.length;
     return `<section class="panel why" aria-labelledby="why">
     <h2 id="why" class="panel-title">${WHY_TITLE[r.level.id]}</h2>
     ${lead}
     <ul class="why-tiles">${tiles.map(([n, label]) => `<li><b>${n}</b><span>${label}</span></li>`).join('')}</ul>
     <p class="why-change${r.trend === 'up' ? ' up' : ''}">${change}</p>
-    ${growthChart(s, now, clock)}
-    <div class="contrib">
-        <h3 class="sub-title">Кой вдига градусите <span>всяка медия, която пише, добавя градуси; най-много тежат новите публикации</span></h3>
-        <ol class="contrib-list">${top
-            .map(
-                (c) =>
-                    `<li>${srcMark(c.source)}<span class="c-name">${sourceLabel(c.source)}</span><span class="c-bar"><i style="width:${Math.max(2, (c.share / maxShare) * 100).toFixed(1)}%"></i></span><span class="c-n">${plural(c.count, 'публикация', 'публикации')}</span></li>`,
-            )
-            .join('')}</ol>
-        ${rest > 0 ? `<p class="quiet small">И още ${plural(rest, 'медия', 'медии')}.</p>` : ''}
-    </div>
+</section>`;
+}
+
+// Who writes the most, and how far the story can be trusted.
+function whoBlock(r, now, clock) {
+    const s = r.story;
+    const list = contributors(s, now, clock);
+    const top = list.slice(0, 8);
+    const maxShare = top[0]?.share || 1;
+    const rest = list.length - top.length;
+    return `<section class="panel who" aria-labelledby="who">
+    <h2 id="who" class="panel-title">Кой говори най-много <span>всяка медия, която пише, тежи; най-много тежат най-новите публикации</span></h2>
+    <ol class="contrib-list">${top
+        .map(
+            (c) =>
+                `<li>${srcMark(c.source)}<span class="c-name">${sourceLabel(c.source)}</span><span class="c-bar"><i style="width:${Math.max(2, (c.share / maxShare) * 100).toFixed(1)}%"></i></span><span class="c-n">${plural(c.count, 'публикация', 'публикации')}</span></li>`,
+        )
+        .join('')}</ol>
+    ${rest > 0 ? `<p class="quiet small">И още ${plural(rest, 'медия', 'медии')}.</p>` : ''}
     <p class="why-trust">Може ли да се вярва: <span class="trust trust-${r.trust.id}">${esc(r.trust.label)}</span>${coverageBar(s, { legend: true })}</p>
 </section>`;
 }
 
-// How the story caught fire, from its first item to now: its degrees as a
-// line, and under it how many items came out.
+// How the story caught fire, from its first item to now: how much it is
+// talked about as a line, and under it how many items came out.
 const fmtAxisDay = sofia({ day: 'numeric', month: 'long' });
 
 function growthChart(s, now, clock) {
@@ -700,7 +786,7 @@ function growthChart(s, now, clock) {
     // start it takes the start's place, near now it would say the same.
     const peakX = x(curve[peak].at);
     const showPeak = temps[peak] > temps.at(-1) + 3 && peakX < 780;
-    const peakLabel = `<b>Най-горещо: ${temps[peak]}°</b>${esc(when(curve[peak].at, now))}`;
+    const peakLabel = `<b>Връх</b>${esc(when(curve[peak].at, now))}`;
     const marks = [
         showPeak && peakX <= 220
             ? `<span class="gm gm-start">${peakLabel}</span>`
@@ -708,22 +794,22 @@ function growthChart(s, now, clock) {
         showPeak && peakX > 220
             ? `<span class="gm gm-peak" style="left:${pct(curve[peak].at)}">${peakLabel}</span>`
             : '',
-        `<span class="gm gm-now"><b>Сега: ${temps.at(-1)}°</b>${esc(fmtClock.format(now))}</span>`,
+        `<span class="gm gm-now"><b>Сега</b>${esc(fmtClock.format(now))}</span>`,
     ].join('');
     const dots = [...(showPeak ? [[peakX, temps[peak], 'peak']] : []), [1000, temps.at(-1), 'now']]
         .map(([px, t, c]) => `<i class="gp gp-${c}" style="left:${(px / 10).toFixed(2)}%;top:${100 - t}%"></i>`)
         .join('');
-    return `<figure class="growth">
-    <figcaption class="sub-title">Как се разгоря <span>от първата публикация до сега</span></figcaption>
+    return `<section class="panel growth-panel" aria-labelledby="growth"><figure class="growth">
+    <figcaption><h2 id="growth" class="panel-title">Как се разгоря <span>от първата публикация до сега</span></h2></figcaption>
     <div class="growth-marks">${marks}</div>
-    <div class="growth-plot" role="img" aria-label="${esc(`Градусите на темата от ${when(start, now)} до сега; най-много ${temps[peak]}°, сега ${temps.at(-1)}°`)}">
-        <svg class="growth-heat heat-${tempLevel(temps.at(-1))}" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="ga" d="${area}"/><path class="gl" d="${line}" vector-effect="non-scaling-stroke"/></svg>
+    <div class="growth-plot" role="img" aria-label="${esc(`Колко се говори за темата от ${when(start, now)} до сега; върхът беше ${when(curve[peak].at, now)}`)}">
+        <svg class="growth-heat heat-${tempLevel(temps.at(-1))}" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="ga" d="${area}"/><path class="gl gl-draw" d="${line}" pathLength="1" vector-effect="non-scaling-stroke"/></svg>
         ${dots}
     </div>
     <svg class="growth-bars heat-${tempLevel(temps.at(-1))}" viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label="${esc(`Колко публикации излизаха във времето: ${plural(items.length, 'публикация', 'публикации')} общо`)}">${bars}</svg>
     <div class="growth-axis" aria-hidden="true">${axis}</div>
-    <p class="growth-key small"><span class="gk"><i class="gk-line"></i>градуси: колко се пише сега</span><span class="gk"><i class="gk-bar"></i>публикации: колко излизаха</span></p>
-</figure>`;
+    <p class="growth-key small"><span class="gk"><i class="gk-line"></i>колко се говори</span><span class="gk"><i class="gk-bar"></i>публикации: колко излизаха</span></p>
+</figure></section>`;
 }
 
 // The colour of a temperature, the way the levels colour a story.
@@ -752,7 +838,22 @@ function dayLabel(ms, now) {
 const TL_HEAD = 4;
 const TL_TAIL = 8;
 
-function timelineBlock(r, now) {
+// A small copy of the curve that stays in view while the timeline scrolls:
+// a dot on it shows where on the way up or down each step happened.
+function timelineScope(s, now, clock) {
+    const curve = heatCurve(s, now, clock, 120);
+    const start = curve[0].at;
+    const span = now - start;
+    const temps = curve.map((p) => tempOf(p.heat));
+    const pts = curve.map((p, k) => `${(((p.at - start) / span) * 1000).toFixed(1)} ${100 - temps[k]}`);
+    const line = `M${pts.join(' L')}`;
+    return `<div class="tl-scope" data-tl-scope data-start="${start}" data-end="${now}" data-temps="${temps.join(',')}" aria-hidden="true">
+        <div class="tl-scope-plot"><svg class="growth-heat" viewBox="0 0 1000 100" preserveAspectRatio="none"><path class="ga" d="${line} L1000 100 L0 100 Z"/><path class="gl" d="${line}" vector-effect="non-scaling-stroke"/></svg><i class="tl-mark" data-tl-mark></i></div>
+        <span class="tl-scope-label" data-tl-label></span>
+    </div>`;
+}
+
+function timelineBlock(r, now, clock = WALL_CLOCK) {
     const s = r.story;
     const items = s.items.filter((i) => i.at <= now);
     if (!items.length) return '';
@@ -793,9 +894,10 @@ function timelineBlock(r, now) {
     const head = fold ? entries.slice(0, TL_HEAD) : entries;
     const middle = fold ? entries.slice(TL_HEAD, -TL_TAIL) : [];
     const tail = fold ? entries.slice(-TL_TAIL) : [];
-    const nowRow = `<li class="tl-step tl-now"><time>${esc(fmtClock.format(now))}</time><div class="tl-body"><b class="tl-who">Сега: ${tempOf(r.heat)}°</b><span class="tl-what">${plural(items.length, 'публикация', 'публикации')} от ${plural(r.trust.outlets, 'медия', 'медии')} досега</span></div></li>`;
+    const nowRow = `<li class="tl-step tl-now"><time>${esc(fmtClock.format(now))}</time><div class="tl-body"><b class="tl-who">Сега</b><span class="tl-what">${plural(items.length, 'публикация', 'публикации')} от ${plural(r.trust.outlets, 'медия', 'медии')} досега</span></div></li>`;
     return `<section class="panel tl-panel" aria-labelledby="timeline">
     <h2 id="timeline" class="panel-title">Хронология <span>как се разви темата, от началото до сега; часът е на публикацията, която го съобщава</span></h2>
+    ${timelineScope(s, now, clock)}
     <ol class="tl">${render(head)}</ol>
     ${fold ? `<details class="tl-fold"><summary>Покажи още ${plural(middle.length, 'стъпка', 'стъпки')}</summary><ol class="tl">${render(middle)}</ol></details><ol class="tl">${render(tail)}</ol>` : ''}
     <ol class="tl tl-end">${nowRow}</ol>
@@ -803,11 +905,12 @@ function timelineBlock(r, now) {
 }
 
 function moreBlock(r, ranked, now, clock) {
-    const others = ranked.filter((o) => o.story.id !== r.story.id && isMain(o)).slice(0, 4);
+    const shown = ranked.filter((o) => isMain(o) && o.level.id !== 'cool');
+    const others = shown.filter((o) => o.story.id !== r.story.id).slice(0, 4);
     if (!others.length) return '';
     const max = barsMax(others, now);
-    return `<section class="board more-stories" aria-labelledby="more"><h2 id="more" class="sec-title t-hot">Още за това се пише сега</h2>
-<ol class="topics topics-small">${others.map((o) => topicRow(o, now, clock, max)).join('')}</ol></section>`;
+    return `<section class="board more-stories" aria-labelledby="more"><h2 id="more" class="sec-title">За какво още се говори</h2>
+<ol class="topics topics-small">${others.map((o) => topicRow(o, now, clock, max, { rank: shown.indexOf(o) + 1 })).join('')}</ol></section>`;
 }
 
 // Answers from people or parties a story names (Изборен кодекс чл. 188, and
@@ -827,9 +930,10 @@ function repliesBlock(story) {
 // the state, so a link someone shared still works; it is not indexed, and it
 // borrows the site's picture, since its own is no longer made.
 //
-// The page goes from why it is hot, to the videos (most people would rather
-// watch and listen than read), to how it unfolded, to the articles
-// themselves; the chips at the top jump to each.
+// The page goes from why it is talked about and how it caught fire, to the
+// videos (most people would rather watch and listen than read), to how it
+// unfolded, to who writes and the articles themselves; the chips at the top
+// jump to each.
 function storyPage(state, r, ranked, now, { cold = false, clock = WALL_CLOCK } = {}) {
     const s = r.story;
     const url = `${SITE_ORIGIN}/s/${s.id}/`;
@@ -837,9 +941,10 @@ function storyPage(state, r, ranked, now, { cold = false, clock = WALL_CLOCK } =
     const articles = s.items.filter((i) => i.kind !== 'video').length;
     const image = cold ? `${SITE_ORIGIN}/og/home.png` : `${SITE_ORIGIN}/og/${s.id}.png`;
     const jump = [
-        `<a href="#why">${WHY_TITLE[r.level.id]}</a>`,
+        '<a href="#why">Защо</a>',
         videos ? `<a href="#videos">▶ ${plural(videosOf(s).length, 'видео', 'видеа')}</a>` : '',
         '<a href="#timeline">Хронология</a>',
+        '<a href="#who">Кой говори</a>',
         articles ? `<a href="#articles">${plural(articles, 'статия', 'статии')}</a>` : '',
     ].join('');
     return `${head({
@@ -865,24 +970,31 @@ function storyPage(state, r, ranked, now, { cold = false, clock = WALL_CLOCK } =
         // A new headline is a new picture for the networks that cache them.
         image: cold ? image : `${image}?v=${shortHash(s.title)}`,
     })}
-<body class="story heat-${r.level.id}" data-version="${state.updatedAt}" ${cardData(r)}>
+<body class="story heat-${r.level.id}" style="--c:${emberOf(tempOf(r.heat))}" data-version="${state.updatedAt}" ${cardData(r)}>
 ${topbar(state, now)}
-<main id="main" class="wrap narrow">
-<a class="back" href="/">← Всичко, което се случва сега</a>
-${cold ? '<p class="cold-note">Тази новина изстина: за нея вече почти не се пише и я няма на началната страница. Страницата остава, за да работят споделените линкове.</p>' : ''}
-<header class="story-head">
-    <div class="card-top">${tempBadge(r)}${chips(r, now)}</div>
-    <p class="ai-note ai-top">${AI_TAG}Заглавието и всичко на тази страница освен заглавията на медиите е написано автоматично от изкуствен интелект по ${plural(s.items.length, 'публикация', 'публикации')} на ${plural(r.trust.outlets, 'медия', 'медии')}, без човешка редакция. Може да има грешки: всяко твърдение води към публикацията, от която е взето, проверявай там. <a href="/about/">Как работи</a></p>
-    <h1>${esc(s.title)}</h1>
-    ${s.summary ? `<p class="lede">${esc(s.summary)}</p>` : ''}
-    <nav class="jump" aria-label="На тази страница">${jump}</nav>
+<main id="main">
+<header class="s-hero">
+    ${orb(r, now, '', 'orb-hero')}
+    <div class="wrap narrow s-hero-in">
+        <a class="back" href="/">← За какво говори България</a>
+        ${cold ? '<p class="cold-note">Тази новина изстина: за нея вече почти не се пише и я няма на началната страница. Страницата остава, за да работят споделените линкове.</p>' : ''}
+        <div class="card-top">${chips(r, now)}</div>
+        <p class="ai-note ai-top">${AI_TAG}Заглавието и всичко на тази страница освен заглавията на медиите е написано автоматично от изкуствен интелект по ${plural(s.items.length, 'публикация', 'публикации')} на ${plural(r.trust.outlets, 'медия', 'медии')}, без човешка редакция. Може да има грешки: всяко твърдение води към публикацията, от която е взето, проверявай там. <a href="/about/">Как работи</a></p>
+        <h1>${esc(s.title)}</h1>
+        ${s.summary ? `<p class="lede">${esc(s.summary)}</p>` : ''}
+        <nav class="jump" aria-label="На тази страница">${jump}</nav>
+    </div>
 </header>
-${whyBlock(r, ranked, now, clock)}
+<div class="wrap narrow">
+${whyBlock(r, ranked, now)}
+${growthChart(s, now, clock)}
 ${videos}
-${timelineBlock(r, now)}
+${timelineBlock(r, now, clock)}
+${whoBlock(r, now, clock)}
 ${sourcesBlock(s, now)}
 ${repliesBlock(s)}
 ${moreBlock(r, ranked, now, clock)}
+</div>
 </main>
 ${footer()}
 </body>
@@ -982,7 +1094,7 @@ ${topbar(state, now)}
 <p><b>Партийните канали</b> са първоизточник за това какво казват политиците, но казаното е тяхна позиция. Затова сами никога не потвърждават история.</p>
 <p><b>„Потвърдено“</b> значи: има първоизточник (институцията говори сама или медия съобщава какво е обявила) и още една медия, която пише от свое име, или поне три такива медии, сред които агенция или обществена медия. Медия, която само преразказва друга („според БТА“), разпространява новината, но не я потвърждава; интервю е мнение, не потвърден факт. Ако източниците си противоречат за съществен факт, историята не е „Потвърдено“, докато спорът не се разреши.</p>
 <p><b>Кого четем.</b> Източник влиза, ако го позволяват законът и самият той (robots.txt, условията за ползване: не четем медия, чиито условия забраняват дори заглавие и връзка, агрегиране или автоматично четене), ако някой отговаря за него (известен собственик или автор с име), ако редовно пише за България и ако е активен. Не четем източник, за който независима проверка е установила дезинформация или разпространение на санкционирани медии, нито такъв, който системно използва език на омразата, обиди, внушения без доказателства, клюки или скрита реклама. Политическата позиция, шумните заглавия и малката аудитория не са причина да махнем някого — те влияят само на тежестта му.</p>
-<p><b>Нажежеността</b> (°) расте с всяка медия, която пише по историята; още материали от същата медия добавят все по-малко, така че шумът на една медия не прави история гореща. Пада наполовина за около 6 часа новини: през деня — за около 6 часа, а нощем, когато почти никой не пише, часовникът почти спира. Горещи са най-много 10 истории наведнъж. Щом за една история спре да се пише, тя изстива и изчезва.</p>
+<p><b>Колко се говори за една тема</b> расте с всяка медия, която пише за нея; още материали от същата медия добавят все по-малко, така че шумът на една медия не прави тема голяма. Всяка публикация тежи наполовина след около 6 часа новини: през деня — за около 6 часа, а нощем, когато почти никой не пише, часовникът почти спира. „Всички говорят за това“ са най-много 10 теми наведнъж. Щом за една тема спре да се пише, тя утихва и изчезва.</p>
 </div>
 ${groups}
 </main>
@@ -1115,6 +1227,9 @@ const HEADERS = `/*
 /live.js
   ! Cache-Control
   Cache-Control: public, max-age=86400
+/sky.js
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
 `;
 
 const MANIFEST = {
@@ -1149,7 +1264,11 @@ function write(file, content) {
 async function writeImages(ranked, outDir) {
     const main = ranked.filter(isMain);
     try {
-        const top = main.slice(0, 3).map((r) => ({ title: r.story.title, temp: tempOf(r.heat), level: r.level.id }));
+        const top = main.slice(0, 3).map((r) => ({
+            title: r.story.title,
+            color: emberOf(tempOf(r.heat)).replace(/ /g, ','),
+            level: r.level.id,
+        }));
         write(path.join(outDir, 'og', 'home.png'), await homeImage(top));
         for (const r of ranked) {
             const png = await storyImage({ title: r.story.title });
@@ -1243,7 +1362,7 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
         `${head({ title: 'Няма такава страница — live.gazette.bg', description: 'Тази новина вече не е актуална.', canonical: `${SITE_ORIGIN}/`, image: `${SITE_ORIGIN}/og/home.png` })}
 <body data-version="${state.updatedAt}">${topbar(state, now)}<main id="main" class="wrap narrow"><header class="story-head"><h1>Тази новина изстина</h1><p class="lede">За нея отдавна не се пише, затова е махната. Но точно сега се случва друго.</p><p><a class="btn" href="/">Виж какво се случва сега →</a></p></header></main>${footer()}</body></html>\n`,
     );
-    for (const f of ['style.css', 'live.js', 'favicon.svg']) {
+    for (const f of ['style.css', 'live.js', 'sky.js', 'favicon.svg']) {
         fs.copyFileSync(path.join(HERE, 'site', f), path.join(outDir, f));
     }
     write(
