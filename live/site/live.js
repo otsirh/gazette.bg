@@ -1,5 +1,5 @@
-// What makes the page feel alive and personal, with no account and nothing
-// sent anywhere: everything below stays in this browser.
+// What makes the page feel alive, with no account and nothing kept on the
+// device or sent anywhere.
 //
 // - Times tick ("преди 3 мин").
 // - New updates slide in: a bar offers them, a tap swaps the page in place,
@@ -7,29 +7,9 @@
 //   came in since fly into the sky at the top.
 // - The sky (sky.js) replays the day for a reader who comes from elsewhere.
 // - On a story, a dot on a small curve follows the timeline as it scrolls.
-// - A returning reader who asks for it sees what changed since their last
-//   visit, marked on the cards. Nothing is kept on the device until they
-//   switch it on (ЗЕТ чл. 4а: storage only for a service explicitly asked
-//   for); switching it off deletes it.
 // - Videos load from YouTube only when asked.
 
 const MINUTE = 60 * 1000;
-const store = {
-    get(key) {
-        try {
-            return localStorage.getItem(key);
-        } catch {
-            return null;
-        }
-    },
-    set(key, value) {
-        try {
-            localStorage.setItem(key, value);
-        } catch {
-            // Private mode: the page still works, it just forgets.
-        }
-    },
-};
 
 function relTime(ms) {
     const min = Math.max(0, Math.round((Date.now() - ms) / MINUTE));
@@ -61,88 +41,11 @@ function toast(text) {
     toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ─── Since your last visit ──────────────────────────────────────────────
-
-// The visit before this one: kept for the whole session, so moving between
-// pages does not wipe the marks. A visit ends after 30 minutes away.
-const SESSION_GAP = 30 * MINUTE;
-const now = Date.now();
-const sinceOn = () => store.get('live:since') === '1';
-let previousVisit = 0;
-// What an earlier version kept without asking is cleared on the first visit.
-if (!sinceOn()) {
-    try {
-        for (const k of Object.keys(localStorage)) if (k.startsWith('live:')) localStorage.removeItem(k);
-    } catch {}
-}
-if (sinceOn()) {
-    const lastSeen = Number(store.get('live:lastSeen') || 0);
-    previousVisit = Number(store.get('live:previousVisit') || 0);
-    if (!lastSeen) previousVisit = 0;
-    else if (now - lastSeen > SESSION_GAP) {
-        previousVisit = lastSeen;
-        store.set('live:previousVisit', String(previousVisit));
-    }
-    store.set('live:lastSeen', String(now));
-}
-addEventListener('visibilitychange', () => {
-    if (document.hidden && sinceOn()) store.set('live:lastSeen', String(Date.now()));
-});
-
-function forget() {
-    try {
-        for (const k of Object.keys(localStorage)) if (k.startsWith('live:')) localStorage.removeItem(k);
-    } catch {}
-}
-
-// The switch in the footer says what it will do now.
-function sinceSwitch() {
-    for (const b of document.querySelectorAll('[data-since-toggle]')) {
-        b.textContent = sinceOn()
-            ? 'Спри да отбелязваш новото и изтрий какво помни браузърът'
-            : 'Отбелязвай ми новото от последното посещение (пази се само в браузъра)';
-        b.setAttribute('aria-pressed', String(sinceOn()));
-    }
-}
-
-function markSince() {
-    if (!previousVisit) return { fresh: 0, updated: 0 };
-    let fresh = 0;
-    let updated = 0;
-    for (const card of document.querySelectorAll('[data-story][data-first]')) {
-        if (card.querySelector('.badge-new')) continue;
-        const first = Number(card.dataset.first);
-        // A new step in its timeline, not just one more article retelling it.
-        const step = Number(card.dataset.step ?? card.dataset.last);
-        let kind = null;
-        if (first > previousVisit) kind = 'new';
-        else if (step > previousVisit) kind = 'upd';
-        if (!kind) continue;
-        card.dataset.mine = '1';
-        if (card.tagName === 'BODY') continue;
-        const badge = document.createElement('span');
-        badge.className = `badge-new${kind === 'upd' ? ' upd' : ''}`;
-        badge.textContent = kind === 'new' ? 'НОВО' : 'НОВО РАЗВИТИЕ';
-        if (card.classList.contains('row')) card.querySelector('a').append(badge);
-        else (card.querySelector('.ago') ?? card).before(badge);
-        if (kind === 'new') fresh++;
-        else updated++;
-    }
-    return { fresh, updated };
-}
-
-function sinceBar({ fresh, updated }) {
-    const box = document.querySelector('[data-since]');
-    if (!box || (!fresh && !updated)) return;
-    const parts = [];
-    if (fresh) parts.push(`<span class="pill">${fresh === 1 ? '1 е нова' : `${fresh} са нови`}</span>`);
-    if (updated)
-        parts.push(
-            `<span class="pill" style="background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)">${updated} с нови развития</span>`,
-        );
-    box.innerHTML = `<span>Откакто беше тук <b>${relTime(previousVisit)}</b>:</span>${parts.join('')}`;
-    box.hidden = false;
-}
+// Nothing is kept on the device. What an earlier version kept (the
+// since-your-last-visit marks) is cleared.
+try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('live:')) localStorage.removeItem(k);
+} catch {}
 
 // ─── Live updates without a reload ──────────────────────────────────────
 
@@ -314,30 +217,9 @@ document.addEventListener('keydown', (e) => {
 function decorate() {
     tick();
     timelineScope();
-    sinceSwitch();
-    const counts = markSince();
-    sinceBar(counts);
 }
 
 document.addEventListener('click', (e) => {
-    if (e.target.closest('[data-forget]')) {
-        forget();
-        sinceSwitch();
-        toast('Изтрито. Браузърът вече не помни нищо за сайта.');
-        return;
-    }
-    if (e.target.closest('[data-since-toggle]')) {
-        if (sinceOn()) {
-            forget();
-            toast('Изтрито. Браузърът вече не помни нищо за сайта.');
-        } else {
-            store.set('live:since', '1');
-            store.set('live:lastSeen', String(Date.now()));
-            toast('Добре. Следващия път ще ти покажа какво е ново.');
-        }
-        sinceSwitch();
-        return;
-    }
     const play = e.target.closest('.video-play');
     if (play) {
         const id = play.dataset.video;

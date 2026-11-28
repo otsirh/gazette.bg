@@ -4,7 +4,7 @@
 //   day before an election day until the end of that day, no poll results,
 //   no party channels and no calls to vote, from anyone;
 // - the blocklist, for corrections and removal requests;
-// - the public corrections log and replies (ИК чл. 188).
+// - replies (ИК чл. 188).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,6 @@ export function loadPolicy() {
     return {
         elections: p.elections ?? [],
         blocklist: { stories: [], items: [], outlets: [], names: [], ...(p.blocklist ?? {}) },
-        corrections: p.corrections ?? [],
         replies: p.replies ?? [],
     };
 }
