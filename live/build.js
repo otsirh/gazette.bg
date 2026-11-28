@@ -297,12 +297,12 @@ function footer() {
 // ─── Front page ─────────────────────────────────────────────────────────
 //
 // The mosaic: the screen is shared between the topics by how much Bulgaria
-// talks about each right now, so the biggest tile is the biggest story. Every
-// tile carries the icons of the outlets writing about it. On the page the
-// last hour plays again: each new item pops its outlet's icon into its tile,
-// and the tile grows and pushes the others (live.js lays the tiles out);
-// after that, what comes in arrives on its own. Without JavaScript the tiles
-// are a plain list in the same order.
+// talks about each right now, so the biggest tile is the biggest story; a
+// tile shows only its title. On the page the last hour plays again: each new
+// item makes its tile grow and push the others, and a pill says which outlet
+// wrote about it, and when (live.js lays the tiles out); after that, what
+// comes in arrives on its own. Without JavaScript the tiles are a plain list
+// in the same order.
 
 // data-step: when the story last gained a step in its timeline, a real new
 // development; a new article retelling what is known does not count.
@@ -364,17 +364,12 @@ let COLOURS = new Map();
 const colourOf = (id) => COLOURS.get(id) ?? TILE_COLOURS[idHash(id) % TILE_COLOURS.length];
 const colourVars = (id) => `--c:${colourOf(id)[0]};--fg:${colourOf(id)[1]}`;
 
-function tile(r, now, { h = 'h2', icons = 8 } = {}) {
+// A tile says only what the topic is: its title, as big as the tile allows
+// (live.js fits it). How many outlets and which ones are on its page.
+function tile(r, { h = 'h2' } = {}) {
     const s = r.story;
-    const lastHour = lastHourOf(s, now);
-    const outlets = newestOutlets(s, now, icons);
     return `<li class="tile" style="${colourVars(s.id)}" data-id="${esc(s.id)}" ${cardData(r)}>
-    <a href="/s/${esc(s.id)}/">
-        <span class="tile-n"><b>${plural(r.trust.outlets, 'медия', 'медии')}</b><span class="tile-hour"${lastHour ? '' : ' hidden'}>+<span class="v">${lastHour}</span> за час</span><span class="ago"></span></span>
-        <${h} class="tile-title">${esc(s.title)}</${h}>
-        <span class="tile-icons" aria-hidden="true">${outlets.map((i) => srcMark(i.source)).join('')}</span>
-        <span class="tile-plus" aria-hidden="true">+1</span>
-    </a>
+    <a href="/s/${esc(s.id)}/"><span class="ago" hidden></span><${h} class="tile-title">${esc(s.title)}</${h}></a>
 </li>`;
 }
 
@@ -475,7 +470,7 @@ ${state.silence ? '<p class="silence wrap">Изборен ден: до края 
 <div class="since wrap" data-since hidden></div>
 ${
     shown.length
-        ? `<ol class="mosaic feed" id="topics" data-mosaic aria-label="Темите, най-обсъжданата първа">${shown.map((r) => tile(r, now)).join('')}</ol>
+        ? `<ol class="mosaic feed" id="topics" data-mosaic aria-label="Темите, най-обсъжданата първа">${shown.map((r) => tile(r)).join('')}</ol>
 <script type="application/json" data-mosaic-data>${json}</script>
 <p class="whisper" data-whisper aria-hidden="true" hidden></p>`
         : '<p class="empty wrap">Все още няма събрани теми. Първото обновяване идва до 10 минути.</p>'
@@ -620,13 +615,13 @@ function repliesBlock(story) {
 </section>`;
 }
 
-function moreBlock(r, ranked, now) {
+function moreBlock(r, ranked) {
     const shown = ranked.filter((o) => isMain(o) && o.level.id !== 'cool');
     const others = shown.filter((o) => o.story.id !== r.story.id).slice(0, 6);
     if (!others.length) return '';
     return `<section class="block more" aria-labelledby="more">
     <h2 id="more" class="block-title">За какво още се говори</h2>
-    <ol class="mini">${others.map((o) => tile(o, now, { h: 'h3', icons: 5 })).join('')}</ol>
+    <ol class="mini">${others.map((o) => tile(o, { h: 'h3' })).join('')}</ol>
 </section>`;
 }
 
@@ -692,7 +687,7 @@ ${videoBlock(s, now)}
 ${timelineBlock(r, now)}
 ${sourcesBlock(s, now)}
 ${repliesBlock(s)}
-${moreBlock(r, ranked, now)}
+${moreBlock(r, ranked)}
 </div>
 </main>
 ${footer()}

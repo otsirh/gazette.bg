@@ -149,10 +149,10 @@ const version = () => document.body.dataset.version;
 
 // ─── The mosaic ─────────────────────────────────────────────────────────
 //
-// The tiles share the screen by heat, in rows read like text. The last hour
-// plays again: each item pops its outlet's icon into its tile, which grows
-// and pushes the others; a pill says who wrote about what, and when. After
-// an update, only what is new plays.
+// The tiles share the screen by heat, in rows read like text, each showing
+// only its title, as big as fits. The last hour plays again: each item makes
+// its tile grow and push the others; a pill says which outlet wrote about
+// what, and when. After an update, only what is new plays.
 
 const PLAY_MS = 750;
 const fmtHM = new Intl.DateTimeFormat('bg-BG', { timeZone: 'Europe/Sofia', hour: '2-digit', minute: '2-digit' });
@@ -251,25 +251,35 @@ function startMosaic({ since = 0 } = {}) {
         // Before the replay a tile has the size it had then; it grows with
         // every item to the size it has now.
         const h0 = since ? t.h1 : t.h0;
-        return {
-            ...t,
-            el,
-            h0,
-            got: 0,
-            w: calm || !per[i] ? t.h1 : h0,
-            hour: Number(el?.querySelector('.v')?.textContent || 0),
-        };
+        return { ...t, el, h0, got: 0, w: calm || !per[i] ? t.h1 : h0 };
     });
-    // The hour count, too, starts where it was before what is still to play
-    // (the page already counts it).
-    for (const it of queue) T[it[1]].hour--;
-    const setHour = (t) => {
-        const h = t.el?.querySelector('.tile-hour');
-        if (!h) return;
-        h.hidden = t.hour <= 0;
-        h.querySelector('.v').textContent = Math.max(0, t.hour);
-    };
-    if (!calm) T.forEach(setHour);
+
+    // The title always fits its tile whole: the biggest size at which it
+    // fits, found on a hidden copy at the tile's final size (the tile itself
+    // may still be moving there).
+    const probe = document.createElement('div');
+    probe.className = 'tile-probe';
+    probe.setAttribute('aria-hidden', 'true');
+    box.append(probe);
+    function fit(t, w, h) {
+        const title = t.el.querySelector('.tile-title');
+        if (!title) return;
+        const pad = 2 * (14 + Math.min(1, Math.sqrt(w * h) / 900) * 18);
+        const width = w - 6 - pad;
+        const height = h - 6 - pad;
+        probe.style.width = `${Math.max(20, width)}px`;
+        probe.textContent = title.textContent;
+        let lo = 10;
+        let hi = Math.min(96, height);
+        for (let k = 0; k < 9; k++) {
+            const mid = (lo + hi) / 2;
+            probe.style.fontSize = `${mid}px`;
+            if (probe.scrollHeight <= height && probe.scrollWidth <= width + 0.5) lo = mid;
+            else hi = mid;
+        }
+        t.el.style.setProperty('--fs', `${lo.toFixed(1)}px`);
+        t.el.style.setProperty('--pad', `${(pad / 2).toFixed(1)}px`);
+    }
 
     function layout() {
         const W = box.clientWidth;
@@ -287,31 +297,13 @@ function startMosaic({ since = 0 } = {}) {
             W,
             H,
         );
-        const big = Math.sqrt(W * H);
         for (const { t, x, y, w, h } of tiles) {
-            const s = t.el.style;
-            s.left = `${x}px`;
-            s.top = `${y}px`;
-            s.width = `${w}px`;
-            s.height = `${h}px`;
-            // The title as big as the tile allows, in as many lines as fit.
-            const k = Math.min(1, Math.sqrt(w * h) / (big * 0.55));
-            const icons = h > 230 && w > 150;
-            // What is left for the title: the tile less its padding, the counts
-            // line, the icons with their margin, and the title's own top gap.
-            const room =
-                h - 6 - 2 * (12 + k * 20) - (12 + k * 4) * 1.6 - 8 - (icons ? 30 + k * 12 + 8 + k * 10 : 0) - 6;
-            let fs = Math.max(12, Math.min(58, w / (W < 700 ? 11.5 : 8.2), h / 4.2));
-            let lines = Math.floor(room / (fs * 1.07));
-            while (lines < 2 && fs > 12) {
-                fs -= 1;
-                lines = Math.floor(room / (fs * 1.07));
-            }
-            s.setProperty('--k', k.toFixed(3));
-            s.setProperty('--fs', `${fs.toFixed(1)}px`);
-            s.setProperty('--lines', String(Math.max(1, lines)));
-            t.el.classList.toggle('no-icons', !icons);
-            t.el.classList.toggle('tiny', w < 120 || h < 90);
+            const st = t.el.style;
+            st.left = `${x}px`;
+            st.top = `${y}px`;
+            st.width = `${w}px`;
+            st.height = `${h}px`;
+            fit(t, w, h);
         }
     }
 
@@ -342,18 +334,6 @@ function startMosaic({ since = 0 } = {}) {
         if (!t.el) return;
         t.got++;
         t.w = t.h0 + (t.h1 - t.h0) * (t.got / per[it[1]]);
-        t.hour++;
-        setHour(t);
-        const icons = t.el.querySelector('.tile-icons');
-        const [icon] = data.outlets[it[2]];
-        if (icons && icon) {
-            const img = document.createElement('img');
-            img.className = 'src-ico pop';
-            img.src = `/icons/${icon}.png`;
-            img.alt = '';
-            icons.prepend(img);
-            while (icons.children.length > 8) icons.lastChild.remove();
-        }
         t.el.classList.remove('hit');
         void t.el.offsetWidth;
         t.el.classList.add('hit');
@@ -385,6 +365,7 @@ function startMosaic({ since = 0 } = {}) {
         destroy() {
             clearTimeout(timer);
             ro.disconnect();
+            probe.remove();
         },
     };
 }
