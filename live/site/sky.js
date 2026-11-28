@@ -68,7 +68,11 @@ function wrap(ctx, text, width, lines) {
     const used = out.join(' ').split(/\s+/).length;
     if (used < words.length && out.length) {
         let last = out.at(-1);
-        while (last && ctx.measureText(`${last}…`).width > width) last = last.replace(/\s*\S+$/, '');
+        // Drop whole words while there are several; a lone word is cut
+        // short instead, so the line never ends up as a bare „…“.
+        while (last && ctx.measureText(`${last}…`).width > width) {
+            last = /\s/.test(last) ? last.replace(/\s*\S+$/, '') : last.slice(0, -1);
+        }
         out[out.length - 1] = `${last}…`;
     }
     return out;
@@ -102,6 +106,16 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
     let H = 0;
     let scale = 1;
     const topics = data.topics.map((t, i) => ({ ...t, i, x: 0, y: 0, vx: 0, vy: 0, r: 0, flash: 0, phase: i * 1.7 }));
+    // The words above the sky (the heading, the sentence, the note) overlap
+    // the stage; the balls keep clear of them, so the words stay readable.
+    let keepOut = [];
+    function measureKeepOut() {
+        const s = stage.getBoundingClientRect();
+        keepOut = [...root.querySelectorAll('.sky-head > *')]
+            .map((el) => el.getBoundingClientRect())
+            .filter((b) => b.width && b.height && b.bottom > s.top)
+            .map((b) => ({ l: b.left - s.left, t: b.top - s.top, r: b.right - s.left, b: b.bottom - s.top }));
+    }
 
     function layout() {
         const dpr = Math.min(2, devicePixelRatio || 1);
@@ -111,6 +125,7 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        measureKeepOut();
         const fill = W < 600 ? 0.42 : 0.34;
         scale = Math.sqrt((fill * W * H) / (Math.PI * sumMax));
         topics.forEach((t, i) => {
@@ -222,6 +237,35 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
                 }
             }
         }
+        // Out of the words: a ball that touches a block of text is pushed off
+        // its nearest side.
+        const pad = 14;
+        for (const a of topics) {
+            if (a.r < 1) continue;
+            for (const k of keepOut) {
+                const qx = Math.max(k.l, Math.min(k.r, a.x));
+                const qy = Math.max(k.t, Math.min(k.b, a.y));
+                const dx = a.x - qx;
+                const dy = a.y - qy;
+                const d = Math.hypot(dx, dy);
+                const min = a.r + pad;
+                if (d >= min) continue;
+                if (d > 0.01) {
+                    a.x += (dx / d) * (min - d);
+                    a.y += (dy / d) * (min - d);
+                } else {
+                    // The centre is inside the block: out by the shortest way.
+                    const out = [
+                        [k.r + min - a.x, 1, 0],
+                        [a.y - (k.t - min), 0, -1],
+                        [k.b + min - a.y, 0, 1],
+                        [a.x - (k.l - min), -1, 0],
+                    ].sort((p, q) => p[0] - q[0])[0];
+                    a.x += out[1] * out[0];
+                    a.y += out[2] * out[0];
+                }
+            }
+        }
         for (const a of topics) {
             a.vx *= 0.86;
             a.vy *= 0.86;
@@ -278,19 +322,21 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
             ctx.arc(a.x, a.y, r * (1 + (1 - a.flash) * 0.5), 0, Math.PI * 2);
             ctx.stroke();
         }
-        // Words: the topic, and how many outlets write about it now.
-        if (r < 34) return;
+        // Words: the topic, and how many outlets write about it now. They are
+        // set by the ball's size, not by its beat, so they hold still.
+        const base = a.r;
+        if (base < 34) return;
         ctx.save();
         ctx.shadowColor = 'rgba(0,0,0,0.6)';
         ctx.shadowBlur = 10;
         ctx.fillStyle = '#fff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const size = Math.max(10, Math.min(19, r * 0.15));
+        const size = Math.round(Math.max(10, Math.min(19, base * 0.15)) * 2) / 2;
         const lh = size * 1.18;
         ctx.font = `700 ${size}px Unbounded, system-ui, sans-serif`;
-        const fitted = wrap(ctx, a.title, r * 1.6, r > 100 ? 4 : r > 52 ? 3 : 2);
-        const showCount = live && r > 46;
+        const fitted = wrap(ctx, a.title, base * 1.6, base > 100 ? 4 : base > 52 ? 3 : 2);
+        const showCount = live && base > 46;
         const small = Math.max(10.5, size * 0.72);
         const blockH = fitted.length * lh + (showCount ? small * 1.6 : 0);
         let y = a.y - blockH / 2 + lh / 2;
@@ -457,6 +503,9 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
         kick();
     });
     ro.observe(stage);
+    // The heading can change height without the stage (a font arrives).
+    const head = root.querySelector('.sky-head');
+    if (head) ro.observe(head);
     const io = new IntersectionObserver(([e]) => {
         visible = e.isIntersecting;
         kick();
