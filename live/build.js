@@ -26,17 +26,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 export const OUT_DIR = path.join(ROOT, 'dist-live');
 export const SITE_ORIGIN = 'https://live.gazette.bg';
-// Where readers ask for a correction or a removal (GitHub variable LIVE_CONTACT).
-// Who runs the site (GitHub variables LIVE_OPERATOR and, if wished, LIVE_ADDRESS).
-const OPERATOR = (process.env.LIVE_OPERATOR ?? '').trim().slice(0, 120);
-const ADDRESS = (process.env.LIVE_ADDRESS ?? '').trim().slice(0, 200);
-const CONTACT = /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(process.env.LIVE_CONTACT ?? '')
-    ? process.env.LIVE_CONTACT
-    : '';
 const HOUR = 3600 * 1000;
 
 // Bumped by hand when style.css or live.js change, so browsers fetch them anew.
-const ASSET_VERSION = '43';
+const ASSET_VERSION = '44';
 
 const shortHash = (t) => createHash('sha1').update(String(t)).digest('base64url').slice(0, 8);
 
@@ -332,8 +325,7 @@ function footer() {
     <div class="wrap footer-inner">
         <div class="footer-brand"><span class="live-dot" aria-hidden="true"></span> live.gazette.bg</div>
         <p>Текстовете тук не ги пише журналист: пише ги компютърна програма с изкуствен интелект (Claude на фирмата Anthropic) по публикациите на ${SOURCES.length} медии и институции. Може да сбърка. Всяко твърдение води към публикацията, от която е взето – проверявай там.</p>
-        <p><a href="/about/">За сайта, поправки и поверителност</a> · <a href="/corrections/">Поправки</a> · <a href="/sources/">Източници и как се оценяват</a></p>
-        <p><button type="button" class="btn btn-ghost btn-small" data-since-toggle aria-pressed="false">Отбелязвай ми новото от последното посещение (пази се само в браузъра)</button></p>
+        <p><a href="/about/">За сайта и поверителност</a> · <a href="/sources/">Източници и как се оценяват</a></p>
     </div>
 </footer>`;
 }
@@ -626,7 +618,6 @@ ${topbar(state, now)}
 ${state.silence ? '<p class="silence wrap">Изборен ден: до края на гласуването не показваме социологически проучвания и партийни канали (Изборен кодекс, чл. 182 и 205).</p>' : ''}
 ${skyBlock(state, main, now, clock)}
 <div class="wrap">
-<div class="since" data-since hidden></div>
 ${wireBlock(main, now)}
 ${boardBlock(main, now, clock)}
 ${originsBlock(state.stories, now)}
@@ -1104,18 +1095,12 @@ ${footer()}
 `;
 }
 
-// ─── About, corrections, privacy ────────────────────────────────────────
+// ─── About and privacy ──────────────────────────────────────────────────
 
 function aboutPage(state, now) {
-    const mail = CONTACT
-        ? `<a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>`
-        : 'адреса за връзка, който ще бъде публикуван тук';
-    const operator = OPERATOR
-        ? `<p>Сайтът се списва и поддържа от <b>${esc(OPERATOR)}</b>, физическо лице, с нестопанска цел.${ADDRESS ? ` Адрес за кореспонденция: ${esc(ADDRESS)}.` : ''} Връзка: ${CONTACT ? mail : 'ще бъде публикувана тук'}.</p>`
-        : `<p>Връзка: ${CONTACT ? mail : 'ще бъде публикувана тук'}.</p>`;
     return `${head({
         title: 'За сайта — live.gazette.bg',
-        description: 'Какво е live.gazette.bg, как работи, поправки и отговори, авторски права и лични данни.',
+        description: 'Какво е live.gazette.bg, как работи, авторски права и лични данни.',
         canonical: `${SITE_ORIGIN}/about/`,
         image: `${SITE_ORIGIN}/og/home.png?v=${state.updatedAt}`,
     })}
@@ -1127,8 +1112,7 @@ ${topbar(state, now)}
 <p class="lede">live.gazette.bg показва какво се случва в България сега: новините от ${SOURCES.length} източника, подредени по това колко се говори за тях, с първоизточника и видеата.</p></header>
 <div class="prose panel">
 <h2 class="panel-title">Кой стои зад сайта</h2>
-${operator}
-<p>Сайтът няма реклами, не взима пари и няма абонамент. Няма други собственици и не получава финансиране от никого, включително от държавата, партии или чужди институции.</p>
+<p>Сайтът се поддържа от физическо лице с нестопанска цел. Няма реклами, не взима пари и няма абонамент. Няма други собственици и не получава финансиране от никого, включително от държавата, партии или чужди институции.</p>
 </div>
 <div class="prose panel">
 <h2 class="panel-title">Как работи</h2>
@@ -1137,57 +1121,22 @@ ${operator}
 <p>„Тежестта“ на източниците е автоматична статистика по проверими признаци, а не оценка на медиите.</p>
 </div>
 <div class="prose panel">
-<h2 class="panel-title">Поправки, премахване и отговор</h2>
-<p>Ако нещо е невярно, назовава човек, който не бива да бъде назован, или е съдържание, което трябва да махнем, пиши на ${mail} с връзката към страницата. Отговаряме до 24 часа; невярното поправяме или махаме, а поправките записваме в <a href="/corrections/">дневника на поправките</a>.</p>
-<p>Всеки, когото една история засяга — включително кандидати и партии по време на избори (Изборен кодекс, чл. 188), — може да изпрати отговор. Публикуваме го до 24 часа, на страницата на историята, без коментар.</p>
-<p>Медия, която не иска да бъде четена или да бъде показвана с лого, може да ни пише или просто да го забрани в robots.txt — спираме сами.</p>
-</div>
-<div class="prose panel">
 <h2 class="panel-title">Авторски права</h2>
 <p>Правата върху материалите, заглавията, видеата и логата принадлежат на техните собственици. Показваме само заглавие и връзка към оригинала, а видеата — чрез официалния плейър на YouTube; не публикуваме текстове на статии. Обобщенията са със свои думи, по фактите от няколко източника.</p>
 <p>Четем само сайтове, които позволяват съдържанието им да се анализира автоматично: всеки ден проверяваме техния robots.txt (за целия сайт и за емисията), Content-Signal и TDM резервация (ЗАПСП, чл. 26е, ал. 4) и спираме да четем сайт, който откаже. Сайтове, чиито условия забраняват роботи или извличане на текст, ползваме само със заглавие и връзка, без да отваряме статиите. Текстът на статиите се използва само за анализа и не се пази.</p>
 <p>Видеата от YouTube четем през официалния YouTube Data API (сайтът използва YouTube API Services) и ги показваме с официалния плейър на YouTube. Като пускаш видео тук, се съгласяваш с <a href="https://www.youtube.com/t/terms" rel="noopener" target="_blank">Условията на YouTube</a>; за данните важи <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Политиката за поверителност на Google</a>. Видео, отбелязано от YouTube като „за деца“, не вграждаме.</p>
-<p>Логата и иконите са на съответните медии и служат само да се разпознае източникът до неговите собствени заглавия; не са променени и сайтът не е свързан с тях. Махаме лого при поискване.</p>
+<p>Логата и иконите са на съответните медии и служат само да се разпознае източникът до неговите собствени заглавия; не са променени и сайтът не е свързан с тях.</p>
+<p>Медия, която не иска да бъде четена, може да го забрани в robots.txt — спираме сами.</p>
 <p>Anthropic не използва текстовете, които сайтът му изпраща, за обучение на моделите си. Сайтът не обучава модели.</p>
 </div>
 <div class="prose panel">
 <h2 class="panel-title">Лични данни</h2>
-<p><b>Кой отговаря.</b> Администратор на личните данни е ${OPERATOR ? esc(OPERATOR) : 'лицето, което поддържа сайта'}; връзка: ${mail}.</p>
 <p><b>Какво става при посещение.</b> Сайтът няма бисквитки, реклами, анализи на посещенията и проследяване и не пази журнали на посещенията. Страниците се доставят от Cloudflare (обработващ лични данни), който вижда IP адреса и браузъра на всеки посетител, за да достави страницата и да спре атаки, и пази тези данни за кратко по своите правила. Основание: законният интерес сайтът да работи и да е защитен (чл. 6, ал. 1, буква „е“ от Регламент (ЕС) 2016/679). Cloudflare е в САЩ; предаването е по Рамката за защита на данните между ЕС и САЩ.</p>
-<p><b>В браузъра ти.</b> Нищо не се записва на устройството ти, докато сам не го поискаш. Ако включиш „Отбелязвай ми новото от последното посещение“, браузърът пази кога си бил тук (localStorage) и не го изпраща никъде; изключиш ли го, се изтрива.</p>
+<p><b>В браузъра ти.</b> Сайтът не записва нищо на устройството ти.</p>
 <p><b>Видеата.</b> Докато не натиснеш „пусни“, от YouTube не се зарежда нищо, дори картинката. Пуснеш ли видео, браузърът ти се свързва с YouTube (Google), който получава данни за посещението и може да запише бисквитки по своите правила (<a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Политика за поверителност на Google</a>).</p>
 <p><b>Хората в новините.</b> Историите съдържат имена и изявления на хора от публикувани материали. Те се обработват за журналистически цели, за свободата на изразяване и правото на информация (чл. 85 от Регламента и чл. 25з от Закона за защита на личните данни). Текстовете на материалите се изпращат на Anthropic (обработващ лични данни, САЩ, при стандартните договорни клаузи на ЕС) само за да се напише обобщението и не се пазят след това.</p>
-<p><b>Твоите права.</b> Можеш да поискаш достъп до данните си, поправка, изтриване, ограничаване или да възразиш срещу обработването (чл. 15–21 от Регламента) на ${mail}. Имаш право на жалба до Комисията за защита на личните данни (<a href="https://www.cpdp.bg" rel="noopener" target="_blank">cpdp.bg</a>, София 1592, бул. „Проф. Цветан Лазаров“ 2).</p>
-<p><button type="button" class="btn btn-ghost" data-forget>Изтрий какво помни браузърът ми за сайта</button></p>
+<p><b>Твоите права.</b> Имаш правата по чл. 15–21 от Регламента (достъп, поправка, изтриване, ограничаване, възражение) и право на жалба до Комисията за защита на личните данни (<a href="https://www.cpdp.bg" rel="noopener" target="_blank">cpdp.bg</a>, София 1592, бул. „Проф. Цветан Лазаров“ 2).</p>
 </div>
-</main>
-${footer()}
-</body>
-</html>
-`;
-}
-
-function correctionsPage(state, now, corrections) {
-    const rows = [...corrections]
-        .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-        .map(
-            (c) =>
-                `<li><time>${esc(c.date)}</time><p>${esc(c.text)}</p>${c.story ? `<a href="/s/${esc(c.story)}/">Историята</a>` : ''}</li>`,
-        )
-        .join('');
-    return `${head({
-        title: 'Поправки — live.gazette.bg',
-        description: 'Дневник на поправките в live.gazette.bg.',
-        canonical: `${SITE_ORIGIN}/corrections/`,
-        image: `${SITE_ORIGIN}/og/home.png?v=${state.updatedAt}`,
-    })}
-<body class="corrections" data-version="${state.updatedAt}">
-${topbar(state, now)}
-<main id="main" class="wrap narrow">
-<a class="back" href="/">← Всичко, което се случва сега</a>
-<header class="story-head"><h1>Поправки</h1>
-<p class="lede">Всичко, което сме поправили или махнали след сигнал, с дата. Сигнали: ${CONTACT ? `<a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : 'виж „За сайта“'}.</p></header>
-<div class="panel"><ul class="item-list corrections-list">${rows || '<li class="quiet">Още няма поправки.</li>'}</ul></div>
 </main>
 ${footer()}
 </body>
@@ -1335,19 +1284,20 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
         write(path.join(outDir, 's', m.id, 'index.html'), memoryPage(m));
     }
     write(path.join(outDir, 'rss.xml'), rssFeed(state, ranked, now));
-    const urls = ['/', '/about/', '/corrections/', '/sources/', ...ranked.map((r) => `/s/${r.story.id}/`)];
+    const urls = ['/', '/about/', '/sources/', ...ranked.map((r) => `/s/${r.story.id}/`)];
     write(
         path.join(outDir, 'sitemap.xml'),
         `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE_ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`,
     );
-    // The media dossier was removed; an old link leads to the front page.
-    write(
-        path.join(outDir, 'media', 'index.html'),
-        `<!DOCTYPE html><html lang="bg"><head><meta charset="UTF-8"><meta http-equiv="refresh" content="0; url=/"><link rel="canonical" href="${SITE_ORIGIN}/"><meta name="robots" content="noindex"><title>live.gazette.bg</title></head><body><a href="/">live.gazette.bg</a></body></html>\n`,
-    );
+    // The media dossier and the corrections log were removed; an old link
+    // leads to the front page.
+    for (const gone of ['media', 'corrections'])
+        write(
+            path.join(outDir, gone, 'index.html'),
+            `<!DOCTYPE html><html lang="bg"><head><meta charset="UTF-8"><meta http-equiv="refresh" content="0; url=/"><link rel="canonical" href="${SITE_ORIGIN}/"><meta name="robots" content="noindex"><title>live.gazette.bg</title></head><body><a href="/">live.gazette.bg</a></body></html>\n`,
+        );
     write(path.join(outDir, 'sources', 'index.html'), sourcesPage(state, now));
     write(path.join(outDir, 'about', 'index.html'), aboutPage(state, now));
-    write(path.join(outDir, 'corrections', 'index.html'), correctionsPage(state, now, policy.corrections));
     // During the silence the published state carries no polls either.
     write(path.join(outDir, 'state.json'), JSON.stringify(state));
     write(path.join(outDir, 'version.json'), JSON.stringify({ updatedAt: state.updatedAt }));

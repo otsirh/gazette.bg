@@ -94,9 +94,6 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           LIVE_STATE_URL: ${{ vars.LIVE_URL }}/state.json
           LIVE_MONTHLY_BUDGET: ${{ vars.LIVE_MONTHLY_BUDGET || '100' }}
-          LIVE_CONTACT: ${{ vars.LIVE_CONTACT }}
-          LIVE_OPERATOR: ${{ vars.LIVE_OPERATOR }}
-          LIVE_ADDRESS: ${{ vars.LIVE_ADDRESS }}
 
       # Stories that left the page, kept for the record (what was said, from
       # which headlines and links) in case a claim is ever questioned.
