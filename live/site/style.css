@@ -714,8 +714,10 @@ button {
     text-wrap: balance;
 }
 .topic-lead .topic-title {
-    font: 700 clamp(19px, 2.2vw, 26px) / 1.18 var(--display);
-    letter-spacing: -0.02em;
+    font-size: clamp(19px, 2vw, 24px);
+    line-height: 1.22;
+    font-weight: 800;
+    letter-spacing: -0.015em;
 }
 .topic-link:hover .topic-title {
     color: color-mix(in srgb, var(--c) 45%, #fff);
@@ -921,11 +923,13 @@ button {
     position: relative;
     z-index: 1;
 }
+/* Headlines are long and read word by word: the body font, heavy. The
+   display font stays for the short words (the site's heading, sections). */
 .s-hero h1 {
     margin: 14px 0 14px;
-    max-width: 18ch;
-    font: 700 clamp(28px, 5vw, 54px) / 1.06 var(--display);
-    letter-spacing: -0.03em;
+    max-width: 24ch;
+    font: 800 clamp(27px, 4.4vw, 46px) / 1.14 var(--font);
+    letter-spacing: -0.02em;
     text-wrap: balance;
     text-shadow: 0 2px 30px rgb(0 0 0 / 0.6);
 }
@@ -1819,8 +1823,8 @@ button {
 }
 .story-head h1 {
     margin: 14px 0 12px;
-    font: 700 clamp(28px, 4.4vw, 46px) / 1.08 var(--display);
-    letter-spacing: -0.03em;
+    font: 800 clamp(27px, 4vw, 42px) / 1.14 var(--font);
+    letter-spacing: -0.02em;
     text-wrap: balance;
 }
 .prose p {

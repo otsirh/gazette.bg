@@ -334,7 +334,9 @@ export function initSky(root, { replay = false, since = 0 } = {}) {
         ctx.textBaseline = 'middle';
         const size = Math.round(Math.max(10, Math.min(19, base * 0.15)) * 2) / 2;
         const lh = size * 1.18;
-        ctx.font = `700 ${size}px Unbounded, system-ui, sans-serif`;
+        // The body font: narrower than the display one, so more of the
+        // title fits a ball before it is cut.
+        ctx.font = `750 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
         const fitted = wrap(ctx, a.title, base * 1.6, base > 100 ? 4 : base > 52 ? 3 : 2);
         const showCount = live && base > 46;
         const small = Math.max(10.5, size * 0.72);
