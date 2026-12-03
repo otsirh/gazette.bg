@@ -1293,3 +1293,33 @@ test('a sentence about the material, not the news, is dropped', () => {
     assert.equal(dropMeta('Текстът на материала е празен.'), 'Текстът на материала е празен.');
     assert.equal(dropMeta(''), '');
 });
+
+// The front page answers first: the three topics talked about most, each
+// with its whole title, under the heading, marked as written by AI.
+test('the front page opens with the three hottest topics, whole titles', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    const srcs = ['mediapool', 'euronews', 'bta', 'nova-site', 'darik', 'offnews'];
+    const mk = (id, n, title) =>
+        story(
+            srcs.slice(0, n).map((src, k) => item(`${id}${k}`, src, 0.5)),
+            { id, title, summary: 'Обобщение.' },
+        );
+    const stories = [
+        mk('aaaa1111', 2, 'Четвърта по ред'),
+        mk('bbbb2222', 6, 'Много дълго заглавие на най-горещата тема, което не се реже никъде'),
+        mk('cccc3333', 5, 'Втора'),
+        mk('dddd4444', 4, 'Трета'),
+    ];
+    await buildSite({ updatedAt: NOW, stories, sources: {} }, { now: NOW, outDir: out, images: false });
+    const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    const top = home.match(/<div class="top-now">([\s\S]*?)<\/ol><\/div>/)?.[1] ?? '';
+    assert.match(top, /class="ai-tag"/, 'marked as written by AI');
+    assert.deepEqual(
+        [...top.matchAll(/href="\/s\/(\w+)\/"/g)].map((m) => m[1]),
+        ['bbbb2222', 'cccc3333', 'dddd4444'],
+    );
+    assert.ok(top.includes('Много дълго заглавие на най-горещата тема, което не се реже никъде'));
+    assert.match(top, /6 медии/);
+    assert.ok(home.indexOf('class="top-now"') < home.indexOf('data-sky-stage'), 'above the sky');
+    fs.rmSync(out, { recursive: true, force: true });
+});

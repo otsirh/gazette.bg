@@ -449,6 +449,24 @@ function dayPulse(stories, now) {
 
 const fmtToday = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
 
+// The answer before the picture: the three topics talked about most, each
+// with its whole title, right under the heading, so a reader on a phone
+// knows what is happening without scrolling or reading a ball.
+const TOP_NOW = 3;
+
+function topNow(shown, now) {
+    return `<div class="top-now"><p class="top-now-cap">${AI_TAG}<span><b>Сега най-много се говори за</b> · заглавията са написани автоматично от изкуствен интелект</span></p><ol>${shown
+        .slice(0, TOP_NOW)
+        .map((r) => {
+            const lastHour = lastHourOf(r.story, now);
+            const why = [plural(r.trust.outlets, 'медия', 'медии'), lastHour ? `+${lastHour} за последния час` : '']
+                .filter(Boolean)
+                .join(' · ');
+            return `<li style="--c:${emberOf(tempOf(r.heat))}"><a href="/s/${esc(r.story.id)}/"><span class="tn-title">${esc(r.story.title)}</span><span class="tn-why">${why}</span></a></li>`;
+        })
+        .join('')}</ol></div>`;
+}
+
 function skyBlock(state, main, now, clock) {
     const shown = main.filter((r) => r.level.id !== 'cool');
     const sentence = daySentence(state, main, now);
@@ -461,6 +479,7 @@ function skyBlock(state, main, now, clock) {
     <div class="sky-head">
         <p class="sky-kicker"><span class="live-dot" aria-hidden="true"></span><span data-sky-clock>Сега</span><span class="sky-date" data-today>${esc(capFirst(fmtToday.format(now)))}</span></p>
         <h1 id="sky-title" class="sky-h1">За какво говори България</h1>
+        ${topNow(shown, now)}
         <p class="sky-sub">${sentence}</p>
         <p class="ai-note sky-ai">Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
     </div>
