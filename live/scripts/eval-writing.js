@@ -13,6 +13,7 @@
 // Input is each story's latest headlines only (article texts are not kept),
 // so this measures the language, not how complete a summary is.
 import { askJson, BULGARIAN, OVERVIEW_MODEL, proofread, writeStory } from '../lib/ai.js';
+import { fetchState } from '../lib/seal.js';
 import { rankStories } from '../lib/stories.js';
 import { tidy } from '../lib/text.js';
 import { SOURCE_BY_ID } from '../sources.js';
@@ -21,7 +22,8 @@ const N = Number(process.argv[2] ?? 20);
 const PROOF_ONLY = process.argv[3] === 'proof';
 const JUDGE = 'claude-opus-5-5';
 const HAIKU = 'claude-haiku-5-5';
-const state = await (await fetch(process.env.LIVE_STATE_URL ?? 'https://live.gazette.bg/state.json')).json();
+const state = await fetchState(process.env.LIVE_STATE_URL ?? 'https://live.gazette.bg/state.bin');
+if (!state) throw new Error('No published state yet.');
 const now = state.updatedAt;
 const sourceName = (id) => (SOURCE_BY_ID.get(id)?.name ?? id).replace(/ \(видео\)$/, '');
 

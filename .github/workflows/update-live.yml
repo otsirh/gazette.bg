@@ -90,9 +90,11 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Optional; without it the seal key is derived from ANTHROPIC_API_KEY.
+          # The same key opens the published state: changing either one
+          # stops the updates until the state is read with the old key.
           LIVE_SEAL_KEY: ${{ secrets.LIVE_SEAL_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          LIVE_STATE_URL: ${{ vars.LIVE_URL }}/state.json
+          LIVE_STATE_URL: ${{ vars.LIVE_URL }}/state.bin
           LIVE_MONTHLY_BUDGET: ${{ vars.LIVE_MONTHLY_BUDGET || '100' }}
           LIVE_CONTACT: ${{ vars.LIVE_CONTACT }}
           LIVE_OPERATOR: ${{ vars.LIVE_OPERATOR }}

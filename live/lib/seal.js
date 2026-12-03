@@ -8,14 +8,15 @@
 // every update already has. Without either, nothing can be sealed, and the
 // hidden fields are dropped as before: hiding wins over keeping.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 // The fields of an item a sensitive story hides.
 export const HIDDEN = ['title', 'thumb', 'videoId'];
 
-function key() {
+function key(purpose = 'sealed items v1') {
     const secret = process.env.LIVE_SEAL_KEY || process.env.ANTHROPIC_API_KEY;
     if (!secret) return null;
-    return Buffer.from(hkdfSync('sha256', secret, 'live.gazette.bg', 'sealed items v1', 32));
+    return Buffer.from(hkdfSync('sha256', secret, 'live.gazette.bg', purpose, 32));
 }
 
 export function seal(value) {
@@ -82,4 +83,64 @@ export function openSeals(state) {
             delete i.sealed;
         }
     }
+}
+
+// ─── The published state ────────────────────────────────────────────────
+// The state travels with the site (state.bin), so the next update can read
+// it, but it is not for the public: it holds what the site does not show
+// (the unchecked „Казано – направено“, the spend, what every source said).
+// It is gzipped and sealed as a whole with its own key from the same
+// secret; only an update holding the key can open it.
+const STATE_PURPOSE = 'published state v1';
+const STATE_MAGIC = Buffer.from('LSTATE1');
+
+export const canSealState = () => key(STATE_PURPOSE) !== null;
+
+// The state as bytes no one without the key can read, or null without a key.
+export function sealState(state) {
+    const k = key(STATE_PURPOSE);
+    if (!k) return null;
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', k, iv);
+    const body = Buffer.concat([cipher.update(gzipSync(JSON.stringify(state))), cipher.final()]);
+    return Buffer.concat([STATE_MAGIC, iv, cipher.getAuthTag(), body]);
+}
+
+// The state from its published bytes. A plain JSON state (as published
+// before 2026-12-03) is read as it is. Bytes this key cannot open throw:
+// starting over from nothing would wipe every story.
+export function openState(bytes) {
+    const buf = Buffer.from(bytes);
+    if (!buf.subarray(0, STATE_MAGIC.length).equals(STATE_MAGIC)) {
+        if (buf.toString('utf8', 0, 1) === '{') return JSON.parse(buf.toString('utf8'));
+        throw new Error('The published state is neither sealed nor JSON.');
+    }
+    const k = key(STATE_PURPOSE);
+    if (!k) throw new Error('The published state is sealed: set LIVE_SEAL_KEY or ANTHROPIC_API_KEY.');
+    const at = STATE_MAGIC.length;
+    try {
+        const decipher = createDecipheriv('aes-256-gcm', k, buf.subarray(at, at + 12));
+        decipher.setAuthTag(buf.subarray(at + 12, at + 28));
+        const zipped = Buffer.concat([decipher.update(buf.subarray(at + 28)), decipher.final()]);
+        return JSON.parse(gunzipSync(zipped).toString('utf8'));
+    } catch {
+        throw new Error(
+            'The published state cannot be opened with this key (LIVE_SEAL_KEY or ANTHROPIC_API_KEY changed?).',
+        );
+    }
+}
+
+// The published state at `url` (state.bin), or null if there is none yet.
+// Until the first sealed one is out, the plain state.json beside it is read.
+export async function fetchState(url) {
+    const urls = [url];
+    if (/\/state\.bin$/.test(url)) urls.push(url.replace(/state\.bin$/, 'state.json'));
+    for (const u of urls) {
+        const res = await fetch(`${u}?t=${Date.now()}`, { signal: AbortSignal.timeout(20000) });
+        if (res.status === 404) continue;
+        // Anything else is not "no state": the caller must not start over.
+        if (!res.ok) throw new Error(`Could not read ${u}: HTTP ${res.status}`);
+        return openState(Buffer.from(await res.arrayBuffer()));
+    }
+    return null;
 }

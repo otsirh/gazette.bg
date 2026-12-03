@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 // One update of live.gazette.bg: read every feed, sort what is new into
 // stories, write the touched stories up, build the site.
 //
-// The state lives in the published site itself (state.json), so an update
+// The state lives in the published site itself (state.bin, sealed), so an update
 // needs no database: it reads the last one back, changes it, and publishes.
 //
 // Env:
 //   ANTHROPIC_API_KEY     required for anything new to be sorted
-//   LIVE_STATE_URL        where the published state.json is; without it the
+//   LIVE_STATE_URL        where the published state.bin is; without it the
 //                         state is kept in .live-state.json (local runs)
 //   LIVE_MONTHLY_BUDGET   US$ a month the updates may spend (default 100)
 //   LIVE_RUN_BUDGET       US$ one update may spend (default 1.5)
@@ -42,7 +42,7 @@ import {
     unverifiedQuotes,
 } from './lib/policy.js';
 import { aiRefused, crawlDelay, pathAllowed, tdmReserved } from './lib/robots.js';
-import { openSeals, publicState } from './lib/seal.js';
+import { canSealState, fetchState, openSeals, publicState } from './lib/seal.js';
 import { pruneStories, rankStories, scoreStories } from './lib/stories.js';
 import { aiTexts, clip, recutOld, tidy, tidyState } from './lib/text.js';
 import { channelIdOf, channelUploads, madeForKids } from './lib/youtube.js';
@@ -103,15 +103,15 @@ export function emptyState() {
 async function loadState() {
     const url = process.env.LIVE_STATE_URL;
     if (url) {
-        const res = await fetch(`${url}?t=${Date.now()}`, { signal: AbortSignal.timeout(20000) });
-        if (res.status === 404) {
+        // Without the key, this update could not publish the state it reads,
+        // and the next one would start over from nothing.
+        if (!canSealState()) throw new Error('LIVE_STATE_URL is set, but there is no key to seal the state with.');
+        const state = await fetchState(url);
+        if (!state) {
             log('No published state yet; starting fresh.', 'WARN');
             return emptyState();
         }
-        // Anything else is not "no state": starting fresh would wipe every
-        // story, so the update stops instead.
-        if (!res.ok) throw new Error(`Could not read ${url}: HTTP ${res.status}`);
-        return { ...emptyState(), ...(await res.json()) };
+        return { ...emptyState(), ...state };
     }
     if (fs.existsSync(LOCAL_STATE)) return { ...emptyState(), ...JSON.parse(fs.readFileSync(LOCAL_STATE, 'utf8')) };
     return emptyState();
