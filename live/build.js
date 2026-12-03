@@ -46,10 +46,15 @@ const CONTACT = /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(process.env.LIVE_CONT
     : '';
 const HOUR = 3600 * 1000;
 
-// Bumped by hand when style.css or live.js change, so browsers fetch them anew.
-const ASSET_VERSION = '44';
-
 const shortHash = (t) => createHash('sha1').update(String(t)).digest('base64url').slice(0, 8);
+
+// Browsers keep style.css, live.js and sky.js for a day; the address
+// carries their contents' hash, so any change is fetched at once. (It was
+// bumped by hand and forgotten on 2026-12-03: readers kept yesterday's
+// styles for a day.)
+export const ASSET_VERSION = shortHash(
+    ['style.css', 'live.js', 'sky.js'].map((f) => fs.readFileSync(path.join(HERE, 'site', f), 'utf8')).join('\0'),
+);
 
 const esc = (s) =>
     String(s ?? '')
