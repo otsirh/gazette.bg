@@ -1007,8 +1007,12 @@ ${footer()}
 // and summary only: its address shows that much, so a shared link never
 // ends in "not found" while the site still knows what it was. The page is
 // the same on every update (no update time, no other stories, no polling),
-// so it is uploaded once, not on every update.
-function memoryPage(m) {
+// so it is uploaded once, not on every update. With `live`, the story is
+// still followed, but its full page could not be built this time.
+function memoryPage(m, { live = false } = {}) {
+    const note = live
+        ? 'Подробностите за тази новина не могат да се покажат в момента: тук е само обобщението ѝ.'
+        : `Тази новина е от ${esc(fmtDate.format(m.at))}. Вече не се следи и подробностите ѝ не се пазят: тук е само обобщението ѝ.`;
     const url = `${SITE_ORIGIN}/s/${m.id}/`;
     return `${head({
         title: `${m.title} — live.gazette.bg`,
@@ -1021,7 +1025,7 @@ function memoryPage(m) {
 ${topbar({}, m.at, { status: false })}
 <main id="main" class="wrap">
 <a class="back" href="/">← Всичко, което се случва сега</a>
-<p class="cold-note">Тази новина е от ${esc(fmtDate.format(m.at))}. Вече не се следи и подробностите ѝ не се пазят: тук е само обобщението ѝ.</p>
+<p class="cold-note">${note}</p>
 <header class="story-head">
     <p class="ai-note ai-top">${AI_TAG}Написано автоматично от изкуствен интелект, без човешка редакция. <a href="/about/">Как работи</a></p>
     <h1>${esc(m.title)}</h1>
@@ -1276,18 +1280,31 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
     }
     const ranked = rankStories(state.stories, now);
     const clock = newsClock(state.stories, now);
-    write(path.join(outDir, 'index.html'), frontPage(state, ranked, now, clock));
     // Every story in the state has a page, the cold ones too; then every
     // remembered one. An address, once shared, keeps working.
     const shown = new Set(ranked.map((r) => r.story.id));
     const cold = scoreStories(state.stories, now).filter((r) => !shown.has(r.story.id));
     const built = new Set();
+    const broken = new Set();
     for (const r of [...ranked, ...cold]) {
         built.add(r.story.id);
-        write(
-            path.join(outDir, 's', r.story.id, 'index.html'),
-            storyPage(state, r, ranked, now, { cold: !shown.has(r.story.id), clock }),
-        );
+        // One story the page cannot be built for must not stop the update
+        // (as on 2026-12-03, #82): its address gets the title and summary
+        // only, and every other page is built as usual.
+        let page;
+        try {
+            page = storyPage(state, r, ranked, now, { cold: !shown.has(r.story.id), clock });
+        } catch (err) {
+            // An annotation, so the run summary shows it, not only the log.
+            console.warn(`::warning::Story page ${r.story.id} could not be built: ${err.message}`);
+            console.warn(`[live] WARN: story page ${r.story.id}: ${err.stack ?? err}`);
+            broken.add(r.story.id);
+            page = memoryPage(
+                { id: r.story.id, title: r.story.title, summary: r.story.summary, at: now },
+                { live: true },
+            );
+        }
+        write(path.join(outDir, 's', r.story.id, 'index.html'), page);
         // A story merged into this one keeps its address: it points here.
         for (const alias of r.story.aliases ?? []) {
             if (!/^[a-z0-9]{4,16}$/.test(alias)) continue;
@@ -1306,8 +1323,14 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
         built.add(m.id);
         write(path.join(outDir, 's', m.id, 'index.html'), memoryPage(m));
     }
-    write(path.join(outDir, 'rss.xml'), rssFeed(state, ranked, now));
-    const urls = ['/', '/about/', '/sources/', ...ranked.map((r) => `/s/${r.story.id}/`)];
+    // A story whose page broke is left off the front page, the feed and the
+    // sitemap this time, as whatever broke it may break them too; it stays
+    // in the published state and comes back once it builds again.
+    const listed = broken.size ? { ...state, stories: state.stories.filter((s) => !broken.has(s.id)) } : state;
+    const listedRanked = ranked.filter((r) => !broken.has(r.story.id));
+    write(path.join(outDir, 'index.html'), frontPage(listed, listedRanked, now, clock));
+    write(path.join(outDir, 'rss.xml'), rssFeed(listed, listedRanked, now));
+    const urls = ['/', '/about/', '/sources/', ...listedRanked.map((r) => `/s/${r.story.id}/`)];
     write(
         path.join(outDir, 'sitemap.xml'),
         `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE_ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`,
