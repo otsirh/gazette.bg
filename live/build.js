@@ -18,7 +18,17 @@ import { placeOf } from './lib/places.js';
 import { inElectionSilence, isPollStory, loadPolicy, POLL, silenceFilter } from './lib/policy.js';
 import { axisTicks, buckets, contributors, DAY, dayStats, heatCurve, outletCounts } from './lib/pulse.js';
 import { publicState, sealState } from './lib/seal.js';
-import { heatAt, LEVELS, lastAt, newsClock, rankStories, scoreStories, sparkline, WALL_CLOCK } from './lib/stories.js';
+import {
+    heatAt,
+    LEVELS,
+    lastAt,
+    newsClock,
+    onPage,
+    rankStories,
+    scoreStories,
+    sparkline,
+    WALL_CLOCK,
+} from './lib/stories.js';
 import { outletOf, SOURCE_BY_ID, SOURCES, tierOf } from './sources.js';
 
 const require = createRequire(import.meta.url);
@@ -590,7 +600,7 @@ function originsBlock(stories, now) {
 </section>`;
 }
 
-const isMain = (r) => r.trust.outlets >= 2 || r.trust.firstHand;
+const isMain = (r) => onPage(r.trust);
 
 function frontPage(state, ranked, now, clock) {
     const main = ranked.filter(isMain);
@@ -1284,10 +1294,14 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
     // Every story in the state has a page, the cold ones too; then every
     // remembered one. An address, once shared, keeps working.
     const shown = new Set(ranked.map((r) => r.story.id));
-    const cold = scoreStories(state.stories, now).filter((r) => !shown.has(r.story.id));
+    // A story one outlet carries and the model has not written up has no
+    // page: nothing links to it, and its headlines were never checked
+    // (sensitive stories are found when a story is written).
+    const hasPage = (r) => r.story.summary || isMain(r);
+    const cold = scoreStories(state.stories, now).filter((r) => !shown.has(r.story.id) && hasPage(r));
     const built = new Set();
     const broken = new Set();
-    for (const r of [...ranked, ...cold]) {
+    for (const r of [...ranked.filter(hasPage), ...cold]) {
         built.add(r.story.id);
         // One story the page cannot be built for must not stop the update
         // (as on 2026-12-03, #82): its address gets the title and summary
@@ -1331,7 +1345,7 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
     const listedRanked = ranked.filter((r) => !broken.has(r.story.id));
     write(path.join(outDir, 'index.html'), frontPage(listed, listedRanked, now, clock));
     write(path.join(outDir, 'rss.xml'), rssFeed(listed, listedRanked, now));
-    const urls = ['/', '/about/', '/sources/', ...listedRanked.map((r) => `/s/${r.story.id}/`)];
+    const urls = ['/', '/about/', '/sources/', ...listedRanked.filter(isMain).map((r) => `/s/${r.story.id}/`)];
     write(
         path.join(outDir, 'sitemap.xml'),
         `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE_ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`,

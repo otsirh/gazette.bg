@@ -43,8 +43,8 @@ import {
 } from './lib/policy.js';
 import { aiRefused, crawlDelay, pathAllowed, tdmReserved } from './lib/robots.js';
 import { canSealState, fetchState, openSeals, publicState } from './lib/seal.js';
-import { pruneStories, rankStories, scoreStories } from './lib/stories.js';
-import { aiTexts, clip, recutOld, tidy, tidyState } from './lib/text.js';
+import { onPage, pruneStories, rankStories, scoreStories, trustOf } from './lib/stories.js';
+import { aiTexts, clip, dropMeta, recutOld, tidy, tidyState } from './lib/text.js';
 import { channelIdOf, channelUploads, madeForKids } from './lib/youtube.js';
 import { SOURCE_BY_ID, SOURCES, sourceIdForName } from './sources.js';
 
@@ -203,7 +203,13 @@ function keepEvidence(stories, now) {
     if (!stories.length) return;
     const dir = path.join(path.dirname(LOCAL_STATE), '.evidence');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `retired-${now}.json`), JSON.stringify(publicState({ stories }).stories));
+    // Without the feeds' excerpts, which an item keeps until its story is
+    // written (one outlet's story may never be): only the model needed them.
+    const bare = stories.map((s) => ({
+        ...s,
+        items: s.items.map(({ description, pending, tries, ...rest }) => rest),
+    }));
+    fs.writeFileSync(path.join(dir, `retired-${now}.json`), JSON.stringify(publicState({ stories: bare }).stories));
 }
 
 async function readFeeds(state, now, silence) {
@@ -437,10 +443,7 @@ export async function update({ now = Date.now() } = {}) {
     log(`${sorted} sorted into stories, ${skipped} not about the country, ${unanswered} not answered.`);
 
     // ─── Writing stories up ──────────────────────────────────────────────
-    const toWrite = state.stories
-        .filter((s) => s.items.some((i) => i.pending))
-        .sort((a, b) => b.items.filter((i) => i.pending).length - a.items.filter((i) => i.pending).length)
-        .slice(0, MAX_WRITES_PER_RUN);
+    const toWrite = storiesToWrite(state.stories);
     await mapLimit(toWrite, 4, async (story) => {
         if (!canSpend()) return;
         const pending = story.items
@@ -496,6 +499,7 @@ export async function update({ now = Date.now() } = {}) {
                 }
             }
             if (copiesSource(result.summary, sources)) result.summary = '';
+            result.summary = dropMeta(result.summary ?? '');
             if (copiesSource(result.background, sources)) result.background = '';
             result.events = (result.events ?? []).filter((e) => !copiesSource(e.what, sources));
             for (const q of checkQuotes(result, story, sources)) {
@@ -603,6 +607,17 @@ export async function update({ now = Date.now() } = {}) {
     await buildSite(state, { now });
     log(`Built ${OUT_DIR} with ${rankStories(state.stories, now).length} stories on the page.`);
     return state;
+}
+
+// The stories to write up in this update, most new items first. Only a
+// story for the front page (lib/stories.js onPage): one outlet's story
+// waits, its items pending, until a second outlet joins.
+export function storiesToWrite(stories) {
+    const pending = (s) => s.items.filter((i) => i.pending).length;
+    return stories
+        .filter((s) => pending(s) && onPage(trustOf(s)))
+        .sort((a, b) => pending(b) - pending(a))
+        .slice(0, MAX_WRITES_PER_RUN);
 }
 
 // What the proofreader reads in this update: what was written now, and what

@@ -80,6 +80,19 @@ const UNIT_DECIMAL =
     /(?<![\d.,])(\d+)\.(\d+)(?=\s?(?:км|м|см|мм|кг|т|л|%|‰|°|млн|млрд|хил|лв|евро|долара|пъти|промила|процента|градуса|бала|точки|милиона|милиарда|хиляди|часа)(?!\p{L}))/gu;
 
 // Cut to at most max characters at a word, with "…": never mid-word.
+// A sentence about the material rather than the news („Текстът на
+// материала е празен, затова други подробности не са известни.“) says
+// nothing to a reader. It is dropped, unless it is all there is.
+const META =
+    /текст(ът)? (на|към) (материала|видеото|статията)|материалът не (посочва|съдържа|дава|уточнява|казва)|(други |повече )?подробности(те)? не са (известни|посочени|дадени)|няма (други |повече )?подробности|не става ясно от материала/i;
+
+export function dropMeta(summary) {
+    const sentences = summary.match(/[^.!?…]+(?:[.!?…]+[»“"]?|$)/g) ?? [];
+    const kept = sentences.filter((x) => !META.test(x));
+    if (!kept.length || kept.length === sentences.length) return summary;
+    return kept.join('').trim();
+}
+
 export function clip(text, max) {
     const t = String(text ?? '');
     if (t.length <= max) return t;

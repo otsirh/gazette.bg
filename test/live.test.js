@@ -7,8 +7,9 @@ import { buildSite } from '../live/build.js';
 import { articleText, isOffTopic, parseFeed, toText } from '../live/lib/feeds.js';
 import { canSealState, openState, sealState } from '../live/lib/seal.js';
 import { HALF_LIFE, heatAt, rankStories, spreadTree, trendOf, trustOf } from '../live/lib/stories.js';
+import { dropMeta } from '../live/lib/text.js';
 import { sourceIdForName } from '../live/sources.js';
-import { applyWrite, checkQuotes, isTransient, proofQueue, toItem } from '../live/update.js';
+import { applyWrite, checkQuotes, isTransient, proofQueue, storiesToWrite, toItem } from '../live/update.js';
 
 // Every build seals the state it publishes; the tests seal with this key.
 process.env.LIVE_SEAL_KEY ||= 'test-key';
@@ -703,7 +704,7 @@ test('a cold story and a remembered one keep their pages; „Никой не к�
         id: 'hot12345',
         framing: { angles: [{ label: 'Ъгъл', summary: 'Обяснение', items: ['a'] }], missing: 'Нищо', at: NOW },
     });
-    const cold = story([item('d', 'bta', 60)], { id: 'cold1234', title: 'Стара история' });
+    const cold = story([item('d', 'bta', 60)], { id: 'cold1234', title: 'Стара история', summary: 'Писана.' });
     const state = {
         updatedAt: NOW,
         stories: [hot, cold],
@@ -1138,7 +1139,7 @@ test('a site’s Crawl-delay is read for us, and a card’s heading is its headl
 // must still build: one throw here stops the whole update.
 test('a story whose only item is dated a few minutes ahead still builds', async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
-    const s = story([item('a', 'bta', -5 / 60)], { id: 'ahead123', createdAt: NOW });
+    const s = story([item('a', 'bta', -5 / 60)], { id: 'ahead123', createdAt: NOW, summary: 'Ново.' });
     await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
     assert.ok(fs.existsSync(path.join(out, 's', 'ahead123', 'index.html')));
     fs.rmSync(out, { recursive: true, force: true });
@@ -1242,4 +1243,53 @@ test('the published state is sealed, and only its key opens it', async () => {
         if (before === undefined) delete process.env.LIVE_SEAL_KEY;
         else process.env.LIVE_SEAL_KEY = before;
     }
+});
+
+// One outlet's story is not written up until a second outlet writes about
+// it (or it comes first-hand): most never get one, and writing them costs.
+test('only a story for the front page is written up', () => {
+    const pend = { pending: true };
+    const one = story([item('a', 'mediapool', 1, pend), item('b', 'mediapool', 0.5, pend)], { id: 'one' });
+    const two = story([item('c', 'mediapool', 1), item('d', 'euronews', 0.5, pend)], { id: 'two' });
+    const official = story([item('e', 'mvr', 1, pend)], { id: 'official' });
+    const done = story([item('f', 'mediapool', 1), item('g', 'euronews', 1)], { id: 'done' });
+    assert.deepEqual(
+        storiesToWrite([one, two, official, done]).map((s) => s.id),
+        ['two', 'official'],
+    );
+});
+
+test('an unwritten story from one outlet gets no page and is not in the sitemap', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    const one = story([item('a', 'mediapool', 1, { pending: true })], { id: 'lone1234', title: 'Сама' });
+    const written = story([item('b', 'mediapool', 1)], { id: 'said1234', summary: 'Написана преди.' });
+    const two = story([item('c', 'mediapool', 1), item('d', 'euronews', 1)], { id: 'both1234', summary: 'Две.' });
+    await buildSite(
+        { updatedAt: NOW, stories: [one, written, two], sources: {} },
+        { now: NOW, outDir: out, images: false },
+    );
+    assert.ok(!fs.existsSync(path.join(out, 's', 'lone1234')), 'no page for an unwritten story');
+    assert.ok(fs.existsSync(path.join(out, 's', 'said1234', 'index.html')), 'a written one keeps its page');
+    assert.ok(fs.existsSync(path.join(out, 's', 'both1234', 'index.html')));
+    const sitemap = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
+    assert.ok(sitemap.includes('/s/both1234/'));
+    assert.ok(!sitemap.includes('lone1234') && !sitemap.includes('said1234'), 'only front-page stories');
+    fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('a sentence about the material, not the news, is dropped', () => {
+    assert.equal(
+        dropMeta(
+            'ОДМВР-Сливен е отстранила двама служители. Текстът към материала е празен, така че няма подробности.',
+        ),
+        'ОДМВР-Сливен е отстранила двама служители.',
+    );
+    assert.equal(
+        dropMeta('Министърът (бивш зам.-министър) обяви срок. Материалът не посочва кога.'),
+        'Министърът (бивш зам.-министър) обяви срок.',
+    );
+    assert.equal(dropMeta('Парламентът прие бюджета. Гласуваха 130.'), 'Парламентът прие бюджета. Гласуваха 130.');
+    // When it is all there is, it stays: a card with no summary says less.
+    assert.equal(dropMeta('Текстът на материала е празен.'), 'Текстът на материала е празен.');
+    assert.equal(dropMeta(''), '');
 });

@@ -144,6 +144,12 @@ export function trustOf(story) {
     return { ...level, outlets: outlets.size, independent: ownWord.size, firstHand, disputed };
 }
 
+// Whether a story is for the front page: at least two outlets write about
+// it, or it comes first-hand (an institution's own word). Only these are
+// written up by the model: a story one outlet carries waits, untouched,
+// for a second one (most never get one, and their pages are not built).
+export const onPage = (trust) => trust.outlets >= 2 || trust.firstHand;
+
 // Who broke the story: the institution the earliest item reports from, or
 // else the outlet that published it first. A person quoted in that item
 // (a politician commenting) did not break the news: they are shown as whose
