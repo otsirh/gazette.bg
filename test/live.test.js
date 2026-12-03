@@ -5,9 +5,14 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { buildSite } from '../live/build.js';
 import { articleText, isOffTopic, parseFeed, toText } from '../live/lib/feeds.js';
+import { canSealState, openState, sealState } from '../live/lib/seal.js';
 import { HALF_LIFE, heatAt, rankStories, spreadTree, trendOf, trustOf } from '../live/lib/stories.js';
 import { sourceIdForName } from '../live/sources.js';
 import { applyWrite, checkQuotes, isTransient, proofQueue, toItem } from '../live/update.js';
+
+// Every build seals the state it publishes; the tests seal with this key.
+process.env.LIVE_SEAL_KEY ||= 'test-key';
+const publishedState = (out) => openState(fs.readFileSync(path.join(out, 'state.bin')));
 
 const HOUR = 3600 * 1000;
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -217,7 +222,8 @@ test('buildSite escapes everything from feeds and the model', async () => {
         assert.ok(!html.includes('href="javascript:'), 'no script links');
     }
     assert.ok(!page.includes('abc"'), 'a malformed video id is not used');
-    assert.ok(fs.existsSync(path.join(out, 'state.json')));
+    assert.ok(fs.existsSync(path.join(out, 'state.bin')));
+    assert.ok(!fs.existsSync(path.join(out, 'state.json')), 'no state in the clear');
     fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -666,8 +672,10 @@ test('a sensitive story: headlines hidden on the page, sealed in the state, open
         const state = { updatedAt: NOW, stories: [s], sources: {} };
         await buildSite(state, { now: NOW, outDir: out, images: false });
         const page = fs.readFileSync(path.join(out, 's', 'sens1234', 'index.html'), 'utf8');
-        const published = fs.readFileSync(path.join(out, 'state.json'), 'utf8');
-        for (const text of [page, published]) {
+        const raw = fs.readFileSync(path.join(out, 'state.bin'));
+        // Inside the sealed state, the child's items are sealed again.
+        const published = JSON.stringify(openState(raw));
+        for (const text of [page, published, raw.toString('latin1')]) {
             assert.ok(!text.includes('Иван'), 'no headline names the child');
             assert.ok(!text.includes('abcDEF12345'), 'no video');
         }
@@ -1167,10 +1175,71 @@ test('a story whose page cannot be built does not stop the update', async () => 
     assert.ok(front.includes('/s/good1234/'));
     assert.ok(!front.includes('/s/bad12345/'), 'a broken story is left off the front page');
     assert.ok(!fs.readFileSync(path.join(out, 'rss.xml'), 'utf8').includes('bad12345'));
-    assert.ok(fs.readFileSync(path.join(out, 'state.json'), 'utf8').includes('bad12345'), 'and kept in the state');
+    assert.ok(
+        publishedState(out).stories.some((x) => x.id === 'bad12345'),
+        'and kept in the state',
+    );
     assert.ok(
         warned.some((m) => m.startsWith('::warning::') && m.includes('bad12345')),
         'the failure is flagged',
     );
     fs.rmSync(out, { recursive: true, force: true });
+});
+
+// The published state is for the next update only: it holds what the site
+// does not show (the unchecked ledger, the spend). It is sealed as a whole.
+test('the published state is sealed, and only its key opens it', async () => {
+    const before = process.env.LIVE_SEAL_KEY;
+    try {
+        process.env.LIVE_SEAL_KEY = 'test-key';
+        const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+        const s = story([item('a', 'mediapool', 1), item('b', 'euronews', 1)], { id: 'open1234', summary: 'Добро.' });
+        const ledger = [{ owner: 'Министерството на финансите', quote: 'ще бъде платено до 15 декември' }];
+        await buildSite(
+            { updatedAt: NOW, stories: [s], sources: {}, ledger, spend: { month: '2026-11', usd: 12.5 } },
+            { now: NOW, outDir: out, images: false },
+        );
+        const raw = fs.readFileSync(path.join(out, 'state.bin'));
+        for (const secret of ['Министерството', 'платено', 'open1234', '12.5'])
+            assert.ok(!raw.includes(Buffer.from(secret)), `"${secret}" is not readable`);
+        const back = openState(raw);
+        assert.equal(back.ledger[0].quote, 'ще бъде платено до 15 декември');
+        assert.equal(back.spend.usd, 12.5);
+        assert.match(fs.readFileSync(path.join(out, 'robots.txt'), 'utf8'), /Disallow: \/state\.bin/);
+        // Another key does not open it: it throws rather than give an empty
+        // state, which would start the site over from nothing.
+        process.env.LIVE_SEAL_KEY = 'another-key';
+        assert.throws(() => openState(raw), /cannot be opened/);
+        // The plain state.json published before is still read once.
+        assert.equal(openState(Buffer.from(JSON.stringify({ updatedAt: 5 }))).updatedAt, 5);
+        assert.throws(() => openState(Buffer.from('<html>')), /neither sealed nor JSON/);
+        // Without any key nothing is published, never the state in the clear.
+        delete process.env.LIVE_SEAL_KEY;
+        const anthropic = process.env.ANTHROPIC_API_KEY;
+        delete process.env.ANTHROPIC_API_KEY;
+        try {
+            assert.equal(canSealState(), false);
+            assert.equal(sealState({ updatedAt: 1 }), null);
+            const warn = console.warn;
+            console.warn = () => {};
+            const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+            try {
+                await buildSite(
+                    { updatedAt: NOW, stories: [s], sources: {} },
+                    { now: NOW, outDir: bare, images: false },
+                );
+            } finally {
+                console.warn = warn;
+            }
+            assert.ok(!fs.existsSync(path.join(bare, 'state.bin')));
+            assert.ok(!fs.existsSync(path.join(bare, 'state.json')));
+            fs.rmSync(bare, { recursive: true, force: true });
+        } finally {
+            if (anthropic !== undefined) process.env.ANTHROPIC_API_KEY = anthropic;
+        }
+        fs.rmSync(out, { recursive: true, force: true });
+    } finally {
+        if (before === undefined) delete process.env.LIVE_SEAL_KEY;
+        else process.env.LIVE_SEAL_KEY = before;
+    }
 });

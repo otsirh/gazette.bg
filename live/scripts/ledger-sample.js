@@ -7,11 +7,13 @@
 //   node live/scripts/ledger-sample.js [count=20] [days=7]
 //
 // Reads the published state (LIVE_STATE_URL, or live.gazette.bg); costs
-// nothing.
+// nothing. The state is sealed: run it with the key in .env,
+//   node --env-file=.env live/scripts/ledger-sample.js
+import { fetchState } from '../lib/seal.js';
+
 const N = Number(process.argv[2] ?? 20);
 const DAYS = Number(process.argv[3] ?? 7);
-const url = process.env.LIVE_STATE_URL ?? 'https://live.gazette.bg/state.json';
-const state = await (await fetch(url)).json();
+const state = (await fetchState(process.env.LIVE_STATE_URL ?? 'https://live.gazette.bg/state.bin')) ?? {};
 const since = Date.now() - DAYS * 24 * 3600 * 1000;
 const ledger = (state.ledger ?? []).filter((e) => e.addedAt >= since);
 const KIND = { deadline: 'срок', promise: 'обещание', scheduled: 'насрочено' };

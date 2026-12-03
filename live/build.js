@@ -17,7 +17,7 @@ import { homeImage, iconPng, storyImage } from './lib/og.js';
 import { placeOf } from './lib/places.js';
 import { inElectionSilence, isPollStory, loadPolicy, POLL, silenceFilter } from './lib/policy.js';
 import { axisTicks, buckets, contributors, DAY, dayStats, heatCurve, outletCounts } from './lib/pulse.js';
-import { publicState } from './lib/seal.js';
+import { publicState, sealState } from './lib/seal.js';
 import { heatAt, LEVELS, lastAt, newsClock, rankStories, scoreStories, sparkline, WALL_CLOCK } from './lib/stories.js';
 import { outletOf, SOURCE_BY_ID, SOURCES, tierOf } from './sources.js';
 
@@ -1182,9 +1182,10 @@ const HEADERS = `/*
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cache-Control: public, max-age=60
 
-/state.json
+/state.bin
   ! Cache-Control
   Cache-Control: no-cache
+  X-Robots-Tag: noindex
 /version.json
   ! Cache-Control
   Cache-Control: no-cache
@@ -1344,14 +1345,18 @@ export async function buildSite(state, { now = Date.now(), outDir = OUT_DIR, ima
         );
     write(path.join(outDir, 'sources', 'index.html'), sourcesPage(state, now));
     write(path.join(outDir, 'about', 'index.html'), aboutPage(state, now));
-    // During the silence the published state carries no polls either.
-    write(path.join(outDir, 'state.json'), JSON.stringify(state));
+    // During the silence the published state carries no polls either. It is
+    // sealed: only the next update reads it (lib/seal.js). Without a key it
+    // is not published at all, never in the clear.
+    const sealed = sealState(state);
+    if (sealed) write(path.join(outDir, 'state.bin'), sealed);
+    else console.warn('[live] WARN: no LIVE_SEAL_KEY or ANTHROPIC_API_KEY: state.bin is not written.');
     write(path.join(outDir, 'version.json'), JSON.stringify({ updatedAt: state.updatedAt }));
     write(path.join(outDir, '_headers'), HEADERS);
     write(path.join(outDir, 'manifest.webmanifest'), JSON.stringify(MANIFEST, null, 2));
     write(
         path.join(outDir, 'robots.txt'),
-        `User-agent: *\nAllow: /\nDisallow: /state.json\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
+        `User-agent: *\nAllow: /\nDisallow: /state.bin\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
     );
     write(
         path.join(outDir, '404.html'),
