@@ -1323,3 +1323,17 @@ test('the front page opens with the three hottest topics, whole titles', async (
     assert.ok(home.indexOf('class="top-now"') < home.indexOf('data-sky-stage'), 'above the sky');
     fs.rmSync(out, { recursive: true, force: true });
 });
+
+// A change to the styles or scripts reaches readers at once: their address
+// carries a hash of what they hold, not a number to bump by hand.
+test('the styles and scripts are addressed by what they hold', async () => {
+    const { ASSET_VERSION } = await import('../live/build.js');
+    assert.match(ASSET_VERSION, /^[\w-]{8}$/);
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    await buildSite({ updatedAt: NOW, stories: [], sources: {} }, { now: NOW, outDir: out, images: false });
+    const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    assert.ok(home.includes(`/style.css?v=${ASSET_VERSION}`));
+    assert.ok(home.includes(`/live.js?v=${ASSET_VERSION}`));
+    assert.ok(fs.readFileSync(path.join(out, 'sw.js'), 'utf8').includes(ASSET_VERSION));
+    fs.rmSync(out, { recursive: true, force: true });
+});
