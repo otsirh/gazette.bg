@@ -813,7 +813,6 @@ a.back-btn {
 }
 
 .more-stories {
-    max-width: var(--measure);
     margin: var(--gap-2xl) 0 0;
 }
 
@@ -1376,7 +1375,6 @@ a.issue-share-btn {
     margin: var(--gap-sm) 0 0;
     padding: var(--gap-xs) 0 0;
     border-top: 1px dotted var(--hairline);
-    max-width: none;
     counter-reset: toc;
 }
 
@@ -1434,12 +1432,11 @@ a.issue-share-btn {
     margin-top: 0;
 }
 
-/* Headings share the paragraphs' measure. Set wider, a heading overhangs the
-   column it introduces and the text under it reads as indented. */
+/* The article text runs the full width of its column, flush with the issue
+   header's rule above it. */
 .content h1,
 .content h2 {
     margin: var(--gap-2xl) 0 var(--gap-md);
-    max-width: var(--measure);
     font-family: var(--font-display);
     font-size: clamp(1.5rem, 2.6vw, 1.9rem);
     font-weight: 700;
@@ -1451,7 +1448,6 @@ a.issue-share-btn {
 
 .content h3 {
     margin: var(--gap-xl) 0 0.4rem;
-    max-width: var(--measure);
     font-family: var(--font-display);
     font-size: 1.25rem;
     font-weight: 600;
@@ -1492,14 +1488,12 @@ a.issue-share-btn {
 
 .content p {
     margin: 0 0 var(--gap-md);
-    max-width: var(--measure);
 }
 
 .content ul,
 .content ol {
     margin: 0 0 var(--gap-md);
     padding-left: 1.2rem;
-    max-width: var(--measure);
 }
 
 .content li {
@@ -1538,7 +1532,6 @@ a.issue-share-btn {
     padding: var(--gap-md) 0;
     border-top: 1px solid var(--hairline);
     border-bottom: 1px solid var(--hairline);
-    max-width: var(--measure);
     font-family: var(--font-display);
     font-size: 1.3rem;
     font-style: italic;
@@ -1548,11 +1541,9 @@ a.issue-share-btn {
 
 .content blockquote p {
     margin: 0;
-    max-width: none;
 }
 
 .content hr {
-    max-width: var(--measure);
     margin: var(--gap-xl) 0;
     border: none;
     border-top: 1px solid var(--hairline);
@@ -1566,7 +1557,6 @@ a.issue-share-btn {
 }
 
 .content pre {
-    max-width: var(--measure);
     margin: var(--gap-md) 0;
     padding: var(--gap-md);
     overflow-x: auto;
@@ -1581,7 +1571,6 @@ a.issue-share-btn {
 
 .content table {
     width: 100%;
-    max-width: var(--measure);
     margin: var(--gap-lg) 0;
     border-collapse: collapse;
     font-size: 0.9375rem;
