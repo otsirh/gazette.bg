@@ -1107,21 +1107,11 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     assert.ok(page.indexOf('id="videos"') < page.indexOf('id="timeline"'));
     assert.ok(page.indexOf('href="#videos"') < page.indexOf('href="#timeline"'));
     // Oldest first: the first item, then the steps, then now.
-    const tl = page.slice(page.indexOf('id="timeline"'));
-    const first = tl.indexOf('Първата публикация');
-    const step0 = tl.indexOf('Министър 0');
-    const step19 = tl.indexOf('Министър 19');
-    const nowAt = tl.indexOf('class="tl-step tl-now"');
+    const first = page.indexOf('Първата публикация');
+    const step0 = page.indexOf('Министър 0');
+    const step19 = page.indexOf('Министър 19');
+    const nowAt = page.indexOf('class="tl-step tl-now"');
     assert.ok(first > 0 && first < step0 && step0 < step19 && step19 < nowAt);
-    // „Последно“: the three newest steps, newest first, right under the
-    // summary, before the numbers and the chart; the curve is not repeated.
-    const latest = page.slice(page.indexOf('id="latest"'), page.indexOf('id="why"'));
-    assert.ok(page.indexOf('class="lede"') < page.indexOf('id="latest"'));
-    assert.ok(latest.indexOf('Министър 19') < latest.indexOf('Министър 18'));
-    assert.ok(latest.indexOf('Министър 18') < latest.indexOf('Министър 17'));
-    assert.ok(!latest.includes('Министър 16'));
-    assert.match(latest, /Цялата хронология: 20 стъпки/);
-    assert.ok(!page.includes('tl-scope'), 'one chart of how it grew, not two');
     // A long timeline folds its middle, and says how many steps are folded.
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
@@ -1302,36 +1292,6 @@ test('a sentence about the material, not the news, is dropped', () => {
     // When it is all there is, it stays: a card with no summary says less.
     assert.equal(dropMeta('Текстът на материала е празен.'), 'Текстът на материала е празен.');
     assert.equal(dropMeta(''), '');
-});
-
-// The front page answers first: the three topics talked about most, each
-// with its whole title, under the heading, marked as written by AI.
-test('the front page opens with the three hottest topics, whole titles', async () => {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
-    const srcs = ['mediapool', 'euronews', 'bta', 'nova-site', 'darik', 'offnews'];
-    const mk = (id, n, title) =>
-        story(
-            srcs.slice(0, n).map((src, k) => item(`${id}${k}`, src, 0.5)),
-            { id, title, summary: 'Обобщение.' },
-        );
-    const stories = [
-        mk('aaaa1111', 2, 'Четвърта по ред'),
-        mk('bbbb2222', 6, 'Много дълго заглавие на най-горещата тема, което не се реже никъде'),
-        mk('cccc3333', 5, 'Втора'),
-        mk('dddd4444', 4, 'Трета'),
-    ];
-    await buildSite({ updatedAt: NOW, stories, sources: {} }, { now: NOW, outDir: out, images: false });
-    const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-    const top = home.match(/<div class="top-now">([\s\S]*?)<\/ol><\/div>/)?.[1] ?? '';
-    assert.match(top, /class="ai-tag"/, 'marked as written by AI');
-    assert.deepEqual(
-        [...top.matchAll(/href="\/s\/(\w+)\/"/g)].map((m) => m[1]),
-        ['bbbb2222', 'cccc3333', 'dddd4444'],
-    );
-    assert.ok(top.includes('Много дълго заглавие на най-горещата тема, което не се реже никъде'));
-    assert.match(top, /6 медии/);
-    assert.ok(home.indexOf('class="top-now"') < home.indexOf('data-sky-stage'), 'above the sky');
-    fs.rmSync(out, { recursive: true, force: true });
 });
 
 // A change to the styles or scripts reaches readers at once: their address

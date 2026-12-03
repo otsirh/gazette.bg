@@ -454,24 +454,6 @@ function dayPulse(stories, now) {
 
 const fmtToday = sofia({ weekday: 'long', day: 'numeric', month: 'long' });
 
-// The answer before the picture: the three topics talked about most, each
-// with its whole title, right under the heading, so a reader on a phone
-// knows what is happening without scrolling or reading a ball.
-const TOP_NOW = 3;
-
-function topNow(shown, now) {
-    return `<div class="top-now"><p class="top-now-cap">${AI_TAG}<span><b>Сега най-много се говори за</b> · заглавията са написани автоматично от изкуствен интелект</span></p><ol>${shown
-        .slice(0, TOP_NOW)
-        .map((r) => {
-            const lastHour = lastHourOf(r.story, now);
-            const why = [plural(r.trust.outlets, 'медия', 'медии'), lastHour ? `+${lastHour} за последния час` : '']
-                .filter(Boolean)
-                .join(' · ');
-            return `<li style="--c:${emberOf(tempOf(r.heat))}"><a href="/s/${esc(r.story.id)}/"><span class="tn-title">${esc(r.story.title)}</span><span class="tn-why">${why}</span></a></li>`;
-        })
-        .join('')}</ol></div>`;
-}
-
 function skyBlock(state, main, now, clock) {
     const shown = main.filter((r) => r.level.id !== 'cool');
     const sentence = daySentence(state, main, now);
@@ -484,7 +466,6 @@ function skyBlock(state, main, now, clock) {
     <div class="sky-head">
         <p class="sky-kicker"><span class="live-dot" aria-hidden="true"></span><span data-sky-clock>Сега</span><span class="sky-date" data-today>${esc(capFirst(fmtToday.format(now)))}</span></p>
         <h1 id="sky-title" class="sky-h1">За какво говори България</h1>
-        ${topNow(shown, now)}
         <p class="sky-sub">${sentence}</p>
         <p class="ai-note sky-ai">Темите, заглавията и обобщенията им са написани автоматично от изкуствен интелект, без човешка редакция, и може да има грешки. Всяко твърдение води към публикацията, от която е взето. <a href="/about/">Как работи</a></p>
     </div>
@@ -873,52 +854,45 @@ function dayLabel(ms, now) {
 const TL_HEAD = 4;
 const TL_TAIL = 8;
 
-// A step of the timeline: who, what, and the items it comes from.
-const stepsOf = (s, now) => [...s.timeline].filter((e) => e.at <= now).sort((a, b) => a.at - b.at);
-const srcLinkOf = (s) => (i) =>
-    ext(i.url, `${srcMark(i.source)}${sourceLabel(i.source)}${i.kind === 'video' && !s.sensitive ? ' ▶' : ''}`);
-
-function stepHtml(s, e) {
-    const byId = new Map(s.items.map((i) => [i.id, i]));
-    const refs = (e.items ?? []).map((id) => byId.get(id)).filter(Boolean);
-    const links = e.source === 'parliament' ? recordLinks(e) : refs.map(srcLinkOf(s)).join('');
-    return `<b class="tl-who">${esc(capFirst(e.who || e.actor || ''))}</b><span class="tl-what">${esc(capFirst(e.what ?? ''))}</span>${e.quote ? `<q class="quote">${esc(e.quote)}</q>` : ''}${links ? `<span class="tl-src">${links}</span>` : ''}`;
+// A small copy of the curve that stays in view while the timeline scrolls:
+// a dot on it shows where on the way up or down each step happened.
+function timelineScope(s, now, clock) {
+    const curve = heatCurve(s, now, clock, 120);
+    const start = curve[0].at;
+    const span = now - start;
+    const temps = curve.map((p) => tempOf(p.heat));
+    const pts = curve.map((p, k) => `${(((p.at - start) / span) * 1000).toFixed(1)} ${100 - temps[k]}`);
+    const line = `M${pts.join(' L')}`;
+    return `<div class="tl-scope" data-tl-scope data-start="${start}" data-end="${now}" data-temps="${temps.join(',')}" aria-hidden="true">
+        <div class="tl-scope-plot"><svg class="growth-heat" viewBox="0 0 1000 100" preserveAspectRatio="none"><path class="ga" d="${line} L1000 100 L0 100 Z"/><path class="gl" d="${line}" vector-effect="non-scaling-stroke"/></svg><i class="tl-mark" data-tl-mark></i></div>
+        <span class="tl-scope-label" data-tl-label></span>
+    </div>`;
 }
 
-// What happened last, right under the summary: a reader who comes back to
-// a story sees what is new without scrolling past the numbers and the
-// chart. Only for a timeline long enough to be further down.
-const LATEST = 3;
-
-function latestBlock(r, now) {
-    const s = r.story;
-    const steps = stepsOf(s, now);
-    if (steps.length <= LATEST) return '';
-    return `<section class="panel latest" aria-labelledby="latest">
-    <h2 id="latest" class="panel-title">Последно</h2>
-    <ol class="latest-list">${steps
-        .slice(-LATEST)
-        .reverse()
-        .map((e) => `<li><span class="latest-when">${timeEl(e.at, now, true)}</span>${stepHtml(s, e)}</li>`)
-        .join('')}</ol>
-    <p class="latest-all"><a href="#timeline">Цялата хронология: ${plural(steps.length, 'стъпка', 'стъпки')} ↓</a></p>
-</section>`;
-}
-
-function timelineBlock(r, now) {
+function timelineBlock(r, now, clock = WALL_CLOCK) {
     const s = r.story;
     const items = s.items.filter((i) => i.at <= now);
     if (!items.length) return '';
+    const byId = new Map(s.items.map((i) => [i.id, i]));
     const first = [...items].sort((a, b) => a.at - b.at)[0];
-    const steps = stepsOf(s, now);
-    const srcLink = srcLinkOf(s);
+    const steps = [...s.timeline].filter((e) => e.at <= now).sort((a, b) => a.at - b.at);
+    const srcLink = (i) =>
+        ext(i.url, `${srcMark(i.source)}${sourceLabel(i.source)}${i.kind === 'video' && !s.sensitive ? ' ▶' : ''}`);
     const entries = [
         {
             at: first.at,
             html: `<b class="tl-who">Първата публикация</b>${first.title ? `<span class="tl-what">${ext(first.url, esc(first.title))}</span>` : ''}<span class="tl-src">${srcLink(first)}</span>`,
             cls: 'tl-start',
         },
-        ...steps.map((e) => ({ at: e.at, html: stepHtml(s, e), cls: '' })),
+        ...steps.map((e) => {
+            const refs = (e.items ?? []).map((id) => byId.get(id)).filter(Boolean);
+            const links = e.source === 'parliament' ? recordLinks(e) : refs.map(srcLink).join('');
+            return {
+                at: e.at,
+                html: `<b class="tl-who">${esc(capFirst(e.who || e.actor || ''))}</b><span class="tl-what">${esc(capFirst(e.what ?? ''))}</span>${e.quote ? `<q class="quote">${esc(e.quote)}</q>` : ''}${links ? `<span class="tl-src">${links}</span>` : ''}`,
+                cls: '',
+            };
+        }),
     ];
     // Each part repeats the day it starts in, so a reader never loses the date.
     const render = (list) => {
@@ -939,6 +913,7 @@ function timelineBlock(r, now) {
     const nowRow = `<li class="tl-step tl-now"><time>${esc(fmtClock.format(now))}</time><div class="tl-body"><b class="tl-who">Сега</b><span class="tl-what">${plural(items.length, 'публикация', 'публикации')} от ${plural(r.trust.outlets, 'медия', 'медии')} досега</span></div></li>`;
     return `<section class="panel tl-panel" aria-labelledby="timeline">
     <h2 id="timeline" class="panel-title">Хронология <span>как се разви темата, от началото до сега; часът е на публикацията, която го съобщава</span></h2>
+    ${timelineScope(s, now, clock)}
     <ol class="tl">${render(head)}</ol>
     ${fold ? `<details class="tl-fold"><summary>Покажи още ${plural(middle.length, 'стъпка', 'стъпки')}</summary><ol class="tl">${render(middle)}</ol></details><ol class="tl">${render(tail)}</ol>` : ''}
     <ol class="tl tl-end">${nowRow}</ol>
@@ -1027,11 +1002,10 @@ ${topbar(state, now)}
     </div>
 </header>
 <div class="wrap narrow">
-${latestBlock(r, now)}
 ${whyBlock(r, ranked, now)}
 ${growthChart(s, now, clock)}
 ${videos}
-${timelineBlock(r, now)}
+${timelineBlock(r, now, clock)}
 ${whoBlock(r, now, clock)}
 ${sourcesBlock(s, now)}
 ${repliesBlock(s)}
