@@ -1503,52 +1503,59 @@ button {
     vertical-align: 1px;
 }
 
-/* What happened last, under a story's summary. */
-.latest .panel-title {
-    margin-bottom: 10px;
+/* The timeline: a fuse that burns down to the step in view, and a small
+   curve that stays on top with a dot at that moment. */
+.tl-scope {
+    position: sticky;
+    top: 64px;
+    z-index: 3;
+    margin: 0 0 18px;
+    padding: 10px 12px 22px;
+    border-radius: 14px;
+    background: rgb(19 17 27 / 0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: inset 0 0 0 1px var(--line);
 }
-.latest-list {
-    margin: 0 0 6px;
-    padding: 0;
-    list-style: none;
-}
-.latest-list li {
+.tl-scope-plot {
     position: relative;
-    padding: 0 0 14px 18px;
+    height: 46px;
 }
-.latest-list li::before {
-    content: "";
+.tl-scope svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.tl-scope .gl {
+    stroke-width: 2;
+}
+.tl-mark {
     position: absolute;
-    left: 0;
-    top: 6px;
-    width: 8px;
-    height: 8px;
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
     border-radius: 50%;
-    background: var(--c);
-    box-shadow: 0 0 8px var(--c);
+    background: var(--white-hot);
+    box-shadow:
+        0 0 0 3px var(--c),
+        0 0 16px var(--c);
+    opacity: 0;
+    transition:
+        left 0.35s var(--ease),
+        top 0.35s var(--ease),
+        opacity 0.3s;
 }
-.latest-list li + li::before {
-    background: var(--muted);
-    box-shadow: none;
+.tl-scope.on .tl-mark {
+    opacity: 1;
 }
-.latest-list .tl-who,
-.latest-list .tl-what {
-    display: block;
-}
-.latest-when {
-    display: block;
-    margin-bottom: 2px;
-    font-size: 12.5px;
+.tl-scope-label {
+    position: absolute;
+    right: 12px;
+    bottom: 4px;
+    font-size: 11.5px;
     font-weight: 650;
-    color: var(--muted);
+    color: var(--gold);
 }
-.latest-all {
-    margin: 4px 0 0;
-    font-size: 14px;
-    font-weight: 650;
-}
-
-/* The timeline: a fuse that burns down to the step in view. */
 .tl {
     list-style: none;
     margin: 0;
