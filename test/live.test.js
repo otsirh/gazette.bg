@@ -1135,3 +1135,42 @@ test('a story whose only item is dated a few minutes ahead still builds', async 
     assert.ok(fs.existsSync(path.join(out, 's', 'ahead123', 'index.html')));
     fs.rmSync(out, { recursive: true, force: true });
 });
+
+// Whatever breaks one story's page, the rest of the site is still built and
+// published: that story's address shows its title and summary meanwhile.
+test('a story whose page cannot be built does not stop the update', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    const good = story([item('a', 'mediapool', 1), item('b', 'euronews', 1)], { id: 'good1234', summary: 'Добро.' });
+    const bad = story([item('c', 'mediapool', 1), item('d', 'euronews', 1)], {
+        id: 'bad12345',
+        title: 'Счупена',
+        summary: 'Обобщението остава.',
+        timeline: null,
+    });
+    const warn = console.warn;
+    const warned = [];
+    console.warn = (m) => warned.push(String(m));
+    try {
+        await buildSite(
+            { updatedAt: NOW, stories: [good, bad], sources: {} },
+            { now: NOW, outDir: out, images: false },
+        );
+    } finally {
+        console.warn = warn;
+    }
+    assert.match(fs.readFileSync(path.join(out, 's', 'good1234', 'index.html'), 'utf8'), /Добро\./);
+    const page = fs.readFileSync(path.join(out, 's', 'bad12345', 'index.html'), 'utf8');
+    assert.match(page, /Счупена/);
+    assert.match(page, /Обобщението остава\./);
+    assert.match(page, /не могат да се покажат в момента/);
+    const front = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    assert.ok(front.includes('/s/good1234/'));
+    assert.ok(!front.includes('/s/bad12345/'), 'a broken story is left off the front page');
+    assert.ok(!fs.readFileSync(path.join(out, 'rss.xml'), 'utf8').includes('bad12345'));
+    assert.ok(fs.readFileSync(path.join(out, 'state.json'), 'utf8').includes('bad12345'), 'and kept in the state');
+    assert.ok(
+        warned.some((m) => m.startsWith('::warning::') && m.includes('bad12345')),
+        'the failure is flagged',
+    );
+    fs.rmSync(out, { recursive: true, force: true });
+});
