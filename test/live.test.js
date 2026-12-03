@@ -1124,3 +1124,14 @@ test('a site’s Crawl-delay is read for us, and a card’s heading is its headl
     const [it] = parseList(html, 'https://example.bg/news', '^/news/.+', NOW);
     assert.equal(it.title, 'Министърът обяви нов срок за ремонта');
 });
+
+// Feeds may date an item up to ten minutes ahead of the clock. A new story
+// with only such an item has nothing out yet as of this build, and its page
+// must still build: one throw here stops the whole update.
+test('a story whose only item is dated a few minutes ahead still builds', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    const s = story([item('a', 'bta', -5 / 60)], { id: 'ahead123', createdAt: NOW });
+    await buildSite({ updatedAt: NOW, stories: [s], sources: {} }, { now: NOW, outDir: out, images: false });
+    assert.ok(fs.existsSync(path.join(out, 's', 'ahead123', 'index.html')));
+    fs.rmSync(out, { recursive: true, force: true });
+});
