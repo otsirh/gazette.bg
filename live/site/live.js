@@ -130,36 +130,18 @@ const fromHere = (() => {
     }
 })();
 
-// ─── A dot that follows the timeline ────────────────────────────────────
-
-const fmtStep = new Intl.DateTimeFormat('bg-BG', {
-    timeZone: 'Europe/Sofia',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-});
+// ─── The timeline's fuse ────────────────────────────────────────────────
 
 let scopeIo = null;
+// The timeline is a fuse that burns down to the step in view.
 function timelineScope() {
     scopeIo?.disconnect();
-    const el = document.querySelector('[data-tl-scope]');
-    if (!el) return;
-    const start = Number(el.dataset.start);
-    const end = Number(el.dataset.end);
-    const temps = el.dataset.temps.split(',').map(Number);
-    const mark = el.querySelector('[data-tl-mark]');
-    const label = el.querySelector('[data-tl-label]');
-    const steps = [...document.querySelectorAll('.tl-step')].filter((li) => li.querySelector('time[datetime]'));
+    const steps = [...document.querySelectorAll('.tl-panel .tl-step')].filter((li) =>
+        li.querySelector('time[datetime]'),
+    );
+    if (!steps.length) return;
     const atOf = (li) => Date.parse(li.querySelector('time[datetime]').dateTime);
     const place = (at) => {
-        const f = Math.max(0, Math.min(1, (at - start) / (end - start)));
-        const k = Math.round(f * (temps.length - 1));
-        mark.style.left = `${(f * 100).toFixed(2)}%`;
-        mark.style.top = `${100 - temps[k]}%`;
-        label.textContent = fmtStep.format(at);
-        el.classList.add('on');
-        // The fuse burns up to the step in view.
         for (const li of steps) li.classList.toggle('lit', atOf(li) <= at);
     };
     scopeIo = new IntersectionObserver(

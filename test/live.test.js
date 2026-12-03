@@ -1107,11 +1107,21 @@ test('a story page: why it is hot, how it grew, and its timeline from the first 
     assert.ok(page.indexOf('id="videos"') < page.indexOf('id="timeline"'));
     assert.ok(page.indexOf('href="#videos"') < page.indexOf('href="#timeline"'));
     // Oldest first: the first item, then the steps, then now.
-    const first = page.indexOf('Първата публикация');
-    const step0 = page.indexOf('Министър 0');
-    const step19 = page.indexOf('Министър 19');
-    const nowAt = page.indexOf('class="tl-step tl-now"');
+    const tl = page.slice(page.indexOf('id="timeline"'));
+    const first = tl.indexOf('Първата публикация');
+    const step0 = tl.indexOf('Министър 0');
+    const step19 = tl.indexOf('Министър 19');
+    const nowAt = tl.indexOf('class="tl-step tl-now"');
     assert.ok(first > 0 && first < step0 && step0 < step19 && step19 < nowAt);
+    // „Последно“: the three newest steps, newest first, right under the
+    // summary, before the numbers and the chart; the curve is not repeated.
+    const latest = page.slice(page.indexOf('id="latest"'), page.indexOf('id="why"'));
+    assert.ok(page.indexOf('class="lede"') < page.indexOf('id="latest"'));
+    assert.ok(latest.indexOf('Министър 19') < latest.indexOf('Министър 18'));
+    assert.ok(latest.indexOf('Министър 18') < latest.indexOf('Министър 17'));
+    assert.ok(!latest.includes('Министър 16'));
+    assert.match(latest, /Цялата хронология: 20 стъпки/);
+    assert.ok(!page.includes('tl-scope'), 'one chart of how it grew, not two');
     // A long timeline folds its middle, and says how many steps are folded.
     assert.match(page, /<details class="tl-fold"><summary>Покажи още 9 стъпки<\/summary>/);
     assert.ok(page.includes('Заяви нещо 0'), 'each step starts with a capital');
