@@ -692,6 +692,8 @@ const WHY_TITLE = {
 function whyBlock(r, ranked, now) {
     const s = r.story;
     const items = s.items.filter((i) => i.at <= now);
+    // Every item dated a few minutes ahead: nothing is out yet to count.
+    if (!items.length) return '';
     const lastHour = items.filter((i) => now - i.at < HOUR).length;
     const vids = s.sensitive ? 0 : videosOf(s).length;
     const tiles = [
